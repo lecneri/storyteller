@@ -40,11 +40,25 @@
   const nomeVoz = (id) => L.nomeVoz(vozesSistema, id);
   const miniatura = (slug, variante) => L.miniatura(personagens, slug, variante);
   const referencias = (pag) => L.referencias(personagens, pag);
+  // Desenhos dos lugares da família no estilo desta história: slug → { id } (o servidor atualiza pela fila).
+  const cenarios = dados.cenarios || {};
+  // Lugares que ganham o desenho sozinhos: os usados em 2 páginas ou mais e os que já estão na fila.
+  const cenariosAuto = () => !dados.imagem_api ? [] : [...new Set([...L.cenariosAutomaticos(estado.paginas, lugaresFamilia),
+    ...filaImg.itens.filter((i) => ativo(i) && i.alvo === 'cenario').map((i) => i.cenario)])];
   const ctxImagem = () => ({ personagens, secundarios: estado.secundarios, lugares: lugaresFamilia, lugaresHistoria: estado.lugares,
-    estilo: dados.estilo, faixa: estado.faixa });
+    estilo: dados.estilo, faixa: estado.faixa, cenarios, cenariosAuto: cenariosAuto() });
   const promptImagem = (pag) => L.promptImagem(pag, ctxImagem());
   // Imagens que vão no pedido: as dos personagens e a do lugar.
   const refsImagem = (pag) => L.refsDaPagina(pag, ctxImagem());
+  // Pedido de uma página (ou da capa) para a fila: imagens, o desenho de lugar que ela espera e, se esse
+  // desenho ainda não existe, o pedido dele para entrar junto.
+  function pedidoDaPagina(pag) {
+    const ctx = ctxImagem();
+    const { refs, cenario } = L.refsDoPedido(pag, ctx);
+    const c = cenario && L.pedidoCenario(cenario, ctx);
+    return { prompt: L.promptImagem(pag, ctx), refs, cenario: c ? cenario : null,
+      cenarios: c ? [{ slug: cenario, prompt: c.prompt, refs: c.refs }] : [] };
+  }
   function avatar(quem, pag) {
     if (quem === 'narrador') return el('div', { class: 'avatar', title: 'Narrador' }, '🎙️');
     if (quem.startsWith('voz:')) return el('div', { class: 'avatar', title: 'Voz do sistema' }, '🎭');
@@ -409,14 +423,15 @@
     acompanharImagens();
   }
   async function gerarPelaApi(pag, botao) {
-    const refs = refsImagem(pag);
     botao.disabled = true; botao.textContent = '⏳ Pondo na fila…';
     try {
       if (!pag.chave) { pag.chave = novaChave(); mudou(); }
       botao.dataset.imgChave = pag.chave;
       if (sujo && !(await salvar())) throw new Error('a história não salvou');
-      await pedirImagem({ prompt: promptImagem(pag), refs, chave: pag.chave });
-      aviso('Imagem na fila: ela aparece aqui quando ficar pronta (pode fechar a página).', 4000);
+      const pedido = pedidoDaPagina(pag);
+      await pedirImagem({ ...pedido, chave: pag.chave });
+      aviso(pedido.cenarios.length ? 'Na fila: primeiro o desenho do lugar no estilo da história, depois a página (pode fechar a página).'
+        : 'Imagem na fila: ela aparece aqui quando ficar pronta (pode fechar a página).', 5000);
     } catch (e) {
       aviso('Não pediu: ' + e.message, 6000);
       botao.disabled = false; botao.textContent = '✨ Gerar imagem com IA';
@@ -441,9 +456,12 @@
     alvo.forEach((p) => { if (!p.chave) { p.chave = novaChave(); mudou(); } });
     try {
       if (sujo && !(await salvar())) throw new Error('a história não salvou');
+      const pedidos = alvo.map((pag) => ({ chave: pag.chave, ...pedidoDaPagina(pag) }));
+      // Um desenho por lugar, mesmo que várias páginas esperem por ele.
+      const desenhos = [];
+      for (const p of pedidos) for (const c of p.cenarios) if (!desenhos.some((d) => d.slug === c.slug)) desenhos.push(c);
       const r = await fetch(location.pathname + '/imagens', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paginas: alvo.map((pag) => ({ chave: pag.chave, prompt: promptImagem(pag),
-          refs: refsImagem(pag) })) }) });
+        body: JSON.stringify({ cenarios: desenhos, paginas: pedidos.map(({ chave, prompt, refs, cenario }) => ({ chave, prompt, refs, cenario })) }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
       botao.textContent = '⏳ Na fila…';
@@ -492,9 +510,18 @@
     try { j = await (await fetch(location.pathname + '/imagens')).json(); } catch (_) { timerFila = setTimeout(acompanharImagens, 8000); return; }
     const antesLote = loteAtual();
     const primeiraVez = !filaImg.carregado;
+    const desenhosNaFila = () => filaImg.itens.filter((i) => i.alvo === 'cenario').map((i) => i.id + i.estado).join();
+    const antesDesenhos = desenhosNaFila();
     const filasMudaram = JSON.stringify(j.filas || []) !== JSON.stringify(filaImg.filas);
     Object.assign(filaImg, { itens: j.itens || [], filas: j.filas || [], fonte: j.fonte || null, carregado: true });
     let chegou = false;
+    // Desenhos dos lugares: vale o que o servidor tem (inclusive os feitos com a página fechada).
+    if (desenhosNaFila() !== antesDesenhos && !primeiraVez) chegou = true;
+    if (j.cenarios && JSON.stringify(j.cenarios) !== JSON.stringify(cenarios)) {
+      Object.keys(cenarios).forEach((k) => delete cenarios[k]);
+      Object.assign(cenarios, j.cenarios);
+      chegou = true;
+    }
     const erros = [];
     for (const it of filaImg.itens) {
       if (ativo(it)) { acompanhados.add(it.id); continue; }
@@ -504,7 +531,7 @@
         if (it.alvo === 'capa') { capa = it.midia.id; chegou = true; }
         const pag = it.alvo === 'pagina' && estado.paginas.find((p) => p.chave === it.chave);
         if (pag && (!pag.midia || pag.midia.id !== it.midia.id)) { pag.midia = it.midia; chegou = true; }
-        if (!it.lote) aviso(it.alvo === 'capa' ? 'Capa nova pronta ✓' : 'Imagem pronta ✓', 3000);
+        if (!it.lote) aviso(it.alvo === 'capa' ? 'Capa nova pronta ✓' : it.alvo === 'cenario' ? 'Desenho do lugar pronto ✓' : 'Imagem pronta ✓', 3000);
       } else if (it.estado === 'erro' && !it.lote) erros.push(it.erro);
     }
     if (erros.length) aviso('A imagem não saiu: ' + erros.join('; '), 10000);
@@ -853,15 +880,78 @@
     const sel = el('select', { onchange: (e) => { pag.lugar = e.target.value; mudou(); desenhar(); } },
       el('option', { value: '' }, '(nenhum: a cena descreve)'),
       lugaresFamilia.length ? el('optgroup', { label: 'Lugares da família' },
-        lugaresFamilia.map((x) => el('option', { value: x.slug, selected: x.slug === pag.lugar }, x.nome))) : null,
+        // Em árvore: os pontos aparecem recuados embaixo do lugar em que ficam.
+        L.arvoreLugares(lugaresFamilia).map(({ l: x, nivel }) =>
+          el('option', { value: x.slug, selected: x.slug === pag.lugar }, '— '.repeat(nivel) + x.nome))) : null,
       estado.lugares.length ? el('optgroup', { label: 'Só desta história' },
         estado.lugares.map((x) => el('option', { value: x.nome, selected: x.nome === pag.lugar }, x.nome))) : null,
       perdido ? el('option', { value: pag.lugar, selected: true }, pag.lugar + ' (não encontrado)') : null);
     return el('div', { class: 'lugar-pagina' },
       el('small', { class: 'suave' }, '📍 Lugar'),
       el('div', { class: 'linha' },
-        l && l.ref ? el('img', { src: '/midia/' + l.ref, alt: '', class: 'mini-lugar', title: l.descricao }) : null,
+        l && l.ref ? el('img', { src: '/midia/' + l.ref, alt: '', class: 'mini-lugar',
+          title: (l.desenho ? 'Desenho do lugar nesta história. ' : l.emprestada ? 'Imagem de ' + l.emprestada + '. ' : '') + l.descricao }) : null,
         sel));
+  }
+
+  // Desenhos dos lugares da família nesta história: cada lugar com foto ganha um desenho no estilo do livro,
+  // e as páginas usam esse desenho (não a foto) como referência.
+  const itemDoCenario = (slug) => filaImg.itens.find((i) => ativo(i) && i.alvo === 'cenario' && i.cenario === slug);
+  const cenariosUi = { aberto: false };
+  function cenariosUI() {
+    const usados = L.arvoreLugares(lugaresFamilia).map((x) => x.l).filter((l) => estado.paginas.some((p) => p.lugar === l.slug));
+    if (!usados.length) return null;
+    const ctx = ctxImagem();
+    const acao = async (botao, fazer, ok) => {
+      botao.disabled = true;
+      try { await fazer(); if (ok) aviso(ok, 4000); } catch (e) { aviso('Não deu: ' + e.message, 6000); }
+      botao.disabled = false;
+      acompanharImagens();
+    };
+    const linha = (l) => {
+      const pedido = L.pedidoCenario(l.slug, ctx);
+      const desenho = (cenarios[l.slug] || {}).id;
+      const item = itemDoCenario(l.slug);
+      const paginas = estado.paginas.filter((p) => p.lugar === l.slug).length;
+      const foto = pedido && pedido.refs[0];
+      const arquivo = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        const fd = new FormData(); fd.append('arquivo', f);
+        acao(e.target, async () => {
+          const r = await fetch(location.pathname + '/cenario/' + encodeURIComponent(l.slug) + '/enviar', { method: 'POST', body: fd });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
+        }, 'Imagem do lugar salva ✓');
+      } });
+      return el('div', { class: 'sec-item cenario-item' },
+        el('div', { class: 'linha' },
+          desenho || foto ? el('img', { src: '/midia/' + (desenho || foto), alt: '', class: 'mini-cenario' }) : null,
+          el('div', {},
+            el('strong', {}, l.nome),
+            el('div', {}, el('small', { class: 'suave' }, paginas + ' página(s) · ' + (item ? item.rotulo
+              : desenho ? 'desenho no estilo desta história ✓'
+              : !pedido ? 'sem foto na ficha: vai só a descrição'
+              : ctx.cenariosAuto.includes(l.slug) ? 'o desenho sai junto com as imagens das páginas'
+              : 'as páginas usam a foto da ficha'))))),
+        el('div', { class: 'linha' },
+          dados.imagem_api && pedido ? el('button', { type: 'button', class: 'pequeno secundario', disabled: !!item, onclick: (e) => acao(e.currentTarget, async () => {
+            const j = await postJson(location.pathname + '/cenario', { slug: l.slug, prompt: pedido.prompt, refs: pedido.refs });
+            if (j.id) acompanhados.add(j.id);
+          }, 'Desenho do lugar na fila (pode fechar a página).') }, desenho ? '✨ Desenhar de novo' : '✨ Desenhar no estilo da história') : null,
+          arquivo,
+          el('button', { type: 'button', class: 'pequeno secundario', onclick: () => arquivo.click() }, '📁 Usar imagem minha'),
+          desenho ? el('button', { type: 'button', class: 'link perigo', onclick: (e) => {
+            if (!confirm('Tirar o desenho de ' + l.nome + '? As próximas páginas voltam a usar a foto da ficha.')) return;
+            acao(e.currentTarget, () => postJson(location.pathname + '/cenario/' + encodeURIComponent(l.slug) + '/remover'));
+          } }, 'tirar') : null));
+    };
+    const det = el('details', { class: 'memoria', open: cenariosUi.aberto },
+      el('summary', {}, '🏞️ Desenhos dos lugares (' + usados.filter((l) => cenarios[l.slug]).length + '/' + usados.length + ')'),
+      el('p', { class: 'suave' }, 'Cada lugar com foto ganha um desenho no estilo desta história, e as páginas usam esse desenho ' +
+        '(não a foto) para o lugar sair igual e no mesmo traço. Trocar o desenho não muda as páginas já feitas: gere de novo as que quiser.'),
+      usados.map(linha));
+    det.addEventListener('toggle', () => { cenariosUi.aberto = det.open; });
+    return det;
   }
 
   // Lugares só desta história: descrição fixa (vai no prompt de toda página que se passa ali) e "Salvar como lugar".
@@ -1272,10 +1362,9 @@
       } catch (err) { aviso('Não enviou: ' + err.message); }
     } });
     const gerar = async (botao) => {
-      const refs = refsImagem(pagCapa);
       botao.disabled = true; botao.textContent = '⏳ Pondo na fila…';
       try {
-        await pedirImagem({ prompt, refs, capa: true });
+        await pedirImagem({ ...pedidoDaPagina(pagCapa), capa: true });
         aviso('Capa na fila: ela aparece aqui quando ficar pronta (pode fechar a página).', 4000);
       } catch (err) {
         botao.disabled = false; botao.textContent = '✨ Gerar capa com IA';
@@ -1413,7 +1502,7 @@
       (dados.continua || []).length ? el('p', { class: 'suave' }, '📚 Continua de: ',
         dados.continua.map((c, i) => [i ? ', ' : '', el('a', { href: '/historias/' + c.id }, c.titulo)])) : null,
       // Painéis lado a lado (fechados viram "botões"); o aberto ocupa a linha inteira.
-      el('div', { class: 'paineis' }, [capaUI(), musicaUI(), referenciaUI(), memoriaUI(), ajudaUI(), secundariosUI(), lugaresUI()].filter(Boolean)),
+      el('div', { class: 'paineis' }, [capaUI(), musicaUI(), referenciaUI(), memoriaUI(), ajudaUI(), secundariosUI(), cenariosUI(), lugaresUI()].filter(Boolean)),
       modo === 'carrossel' && estado.paginas.length
         ? (atual = Math.min(atual, estado.paginas.length - 1),
            [navCarrossel(), inserirPaginaUI(atual), paginaUI(estado.paginas[atual], atual), inserirPaginaUI(atual + 1), navCarrossel()])

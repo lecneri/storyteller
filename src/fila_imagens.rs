@@ -28,6 +28,9 @@ pub struct Pedido {
     pub chave: Option<String>,
     pub variante: Option<Uuid>,
     pub lugar: Option<Uuid>,
+    /// Slug de um lugar da família. Com alvo "cenario": o desenho desse lugar no estilo da história.
+    /// Numa página ou capa: ela espera esse desenho e leva ele (ou a foto do lugar) como última referência.
+    pub cenario: Option<String>,
     pub prompt: String,
     pub refs: Vec<Uuid>,
     /// Pasta da mídia, dentro de familias/{slug}/.
@@ -64,8 +67,8 @@ pub async fn pedir(st: &AppState, familia: Uuid, familia_slug: &str, pedidos: Ve
     for p in pedidos {
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO jobs.imagens (familia_id, familia_slug, alvo, historia_id, chave, variante_id, lote, prompt, refs, pasta,
-                                       recortar, prioridade, fila, lugar_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+                                       recortar, prioridade, fila, lugar_id, cenario)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
         )
         .bind(familia)
         .bind(familia_slug)
@@ -81,6 +84,7 @@ pub async fn pedir(st: &AppState, familia: Uuid, familia_slug: &str, pedidos: Ve
         .bind(prioridade)
         .bind(&fila)
         .bind(p.lugar)
+        .bind(&p.cenario)
         .fetch_one(&mut *tx)
         .await?;
         ids.push(id);
@@ -106,6 +110,7 @@ struct Item {
     chave: Option<String>,
     variante_id: Option<Uuid>,
     lugar_id: Option<Uuid>,
+    cenario: Option<String>,
     prompt: String,
     refs: Vec<Uuid>,
     pasta: String,
@@ -121,9 +126,13 @@ pub async fn trabalhador(st: AppState, fila: &'static str) {
     loop {
         let item = sqlx::query_as::<_, Item>(
             "UPDATE jobs.imagens SET estado = 'rodando', atualizado_em = now()
-              WHERE id = (SELECT id FROM jobs.imagens WHERE estado = 'pendente' AND fila = $1
-                           ORDER BY prioridade DESC, id FOR UPDATE SKIP LOCKED LIMIT 1)
-              RETURNING id, familia_id, familia_slug, alvo, historia_id, chave, variante_id, lugar_id, prompt, refs, pasta, recortar,
+              WHERE id = (SELECT i.id FROM jobs.imagens i WHERE i.estado = 'pendente' AND i.fila = $1
+                             -- Página que depende do desenho de um lugar espera ele sair (em qualquer fila).
+                             AND NOT (i.alvo <> 'cenario' AND i.cenario IS NOT NULL AND EXISTS (
+                                   SELECT 1 FROM jobs.imagens c WHERE c.historia_id = i.historia_id AND c.alvo = 'cenario'
+                                      AND c.cenario = i.cenario AND c.estado IN ('pendente', 'rodando', 'aguardando')))
+                           ORDER BY i.prioridade DESC, i.id FOR UPDATE SKIP LOCKED LIMIT 1)
+              RETURNING id, familia_id, familia_slug, alvo, historia_id, chave, variante_id, lugar_id, cenario, prompt, refs, pasta, recortar,
                         tentadas, erro, pago_ok",
         )
         .bind(fila)
@@ -142,7 +151,14 @@ pub async fn trabalhador(st: AppState, fila: &'static str) {
 
 async fn executar(st: &AppState, fila: &str, item: Item) {
     tracing::info!("imagem {} ({}) começou na fila {fila}", item.id, item.alvo);
-    let refs = crate::imagem::carregar_refs(st, item.familia_id, &item.refs).await;
+    let mut ids_refs = item.refs.clone();
+    // Página de um lugar com desenho próprio nesta história: o desenho (ou, sem ele, a foto do lugar) vai por último.
+    if let (Some(h), Some(slug)) = (item.historia_id, item.cenario.as_deref().filter(|_| item.alvo != "cenario")) {
+        if let Some(r) = referencia_do_cenario(st, item.familia_id, h, slug).await {
+            ids_refs.push(r);
+        }
+    }
+    let refs = crate::imagem::carregar_refs(st, item.familia_id, &ids_refs).await;
     let r = crate::imagem::gerar_na_fila(st, item.familia_id, &item.familia_slug, &item.pasta, &item.prompt, &refs, fila).await;
     let r = match r {
         Ok((mut midia, mut tipo)) => {
@@ -174,6 +190,23 @@ async fn executar(st: &AppState, fila: &str, item: Item) {
     if let Err(e) = r {
         tracing::error!("fila de imagens: não gravei o item {}: {e}", item.id);
     }
+}
+
+/// Imagem do lugar para uma página: o desenho dele nesta história; se não existe (falhou ou foi cancelado),
+/// a primeira foto do lugar ou do lugar de cima mais próximo que tenha.
+async fn referencia_do_cenario(st: &AppState, familia: Uuid, historia: Uuid, slug: &str) -> Option<Uuid> {
+    let desenho: Option<Uuid> = sqlx::query_scalar("SELECT midia FROM conteudo.cenarios WHERE historia_id = $1 AND lugar = $2")
+        .bind(historia)
+        .bind(slug)
+        .fetch_optional(&st.db)
+        .await
+        .ok()
+        .flatten();
+    if desenho.is_some() {
+        return desenho;
+    }
+    let todos = crate::lugares::da_familia(st, familia).await;
+    crate::lugares::fotos_para_historia(&todos, slug).first().copied()
 }
 
 /// Falhou nesta fila: tenta a próxima fonte da família que ainda não tentou; sem mais nenhuma, fica com erro.
@@ -259,6 +292,17 @@ async fn aplicar(st: &AppState, item: &Item, fila: &str, midia: Uuid, tipo: &str
         ("capa", Some(h), _) => {
             sqlx::query("UPDATE conteudo.historias SET capa = $2 WHERE id = $1").bind(h).bind(midia).execute(&st.db).await?;
         }
+        ("cenario", Some(h), _) if item.cenario.is_some() => {
+            sqlx::query(
+                "INSERT INTO conteudo.cenarios (historia_id, lugar, midia) VALUES ($1, $2, $3)
+                 ON CONFLICT (historia_id, lugar) DO UPDATE SET midia = $3, criado_em = now()",
+            )
+            .bind(h)
+            .bind(&item.cenario)
+            .bind(midia)
+            .execute(&st.db)
+            .await?;
+        }
         ("lugar", _, _) if item.lugar_id.is_some() => {
             sqlx::query("UPDATE conteudo.lugares SET referencias = array_append(referencias, $2), atualizado_em = now() WHERE id = $1")
                 .bind(item.lugar_id)
@@ -314,6 +358,7 @@ pub struct Situacao {
     pub chave: Option<String>,
     pub variante_id: Option<Uuid>,
     pub lugar_id: Option<Uuid>,
+    pub cenario: Option<String>,
     pub lote: Option<Uuid>,
     pub estado: String,
     pub fila: String,
@@ -346,7 +391,7 @@ impl Situacao {
     }
     pub fn json(&self) -> Value {
         json!({
-            "id": self.id, "alvo": self.alvo, "chave": self.chave, "variante": self.variante_id, "lugar": self.lugar_id, "lote": self.lote,
+            "id": self.id, "alvo": self.alvo, "chave": self.chave, "variante": self.variante_id, "lugar": self.lugar_id, "cenario": self.cenario, "lote": self.lote,
             "estado": self.estado, "fila": self.fila, "feita_por": self.feita_por,
             "midia": self.midia.map(|m| json!({ "id": m, "tipo": self.midia_tipo })),
             "erro": self.erro, "rotulo": self.rotulo(),
@@ -354,7 +399,7 @@ impl Situacao {
     }
 }
 
-const SELECT_SITUACAO: &str = "SELECT i.id, i.alvo, i.chave, i.variante_id, i.lugar_id, i.lote, i.estado, i.fila, i.feita_por, i.midia, i.midia_tipo, i.erro,
+const SELECT_SITUACAO: &str = "SELECT i.id, i.alvo, i.chave, i.variante_id, i.lugar_id, i.cenario, i.lote, i.estado, i.fila, i.feita_por, i.midia, i.midia_tipo, i.erro,
         CASE WHEN i.estado = 'pendente' THEN (
           SELECT count(*) FROM jobs.imagens o WHERE o.fila = i.fila AND (o.estado = 'rodando' OR (o.estado = 'pendente'
              AND (o.prioridade > i.prioridade OR (o.prioridade = i.prioridade AND o.id < i.id))))) ELSE 0 END AS na_frente
@@ -448,7 +493,7 @@ mod testes {
 
     fn item(estado: &str, na_frente: i64) -> Situacao {
         Situacao {
-            id: 1, alvo: "pagina".into(), chave: None, variante_id: None, lugar_id: None, lote: None, estado: estado.into(), fila: "codex".into(),
+            id: 1, alvo: "pagina".into(), chave: None, variante_id: None, lugar_id: None, cenario: None, lote: None, estado: estado.into(), fila: "codex".into(),
             feita_por: None, midia: None, midia_tipo: None, erro: Some("sem cota".into()), na_frente,
         }
     }

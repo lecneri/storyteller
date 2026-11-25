@@ -6,6 +6,7 @@
   <section class="cartao largo">
     <h2>📍 Lugares</h2>
     <p class="suave">Cenários que aparecem em várias histórias (o castelo, a casa da vovó, a escola). No briefing, cite com <code>@lugar:nome</code>: a IA usa a descrição e a imagem para o lugar sair sempre igual. A luz, a hora e o clima vêm da cena de cada página.</p>
+    <p class="suave">Um lugar pode ter pontos dentro dele (a orla tem os arcos, a passarela, o lago), cada um com as próprias fotos. Cite o ponto direto pelo @ dele.</p>
     {% if lugares.is_empty() %}
       <p class="suave">Nenhum lugar ainda. Crie o primeiro abaixo.</p>
     {% else %}
@@ -15,23 +16,30 @@
       </form>
       <div id="lista-lugares">
         <p class="suave" data-sem-resultado hidden>Nenhum lugar encontrado.</p>
-        <div class="grade">
-        {% for l in lugares %}
-          <a class="ficha" href="/lugares/{{ l.slug }}" data-item data-texto="{{ l.nome }} {{ l.slug }} {{ l.descricao }}">
-            {% if let Some(m) = l.referencias.first() %}<img src="/midia/{{ m }}" alt="" loading="lazy">{% else %}<div class="sem-img">🏞️</div>{% endif %}
-            <strong>{{ l.nome }}</strong>
-            <span class="suave">@lugar:{{ l.slug }}</span>
+        <div class="arvore-lugares">
+        {% for x in lugares %}
+          <a class="linha-lugar nivel-{{ x.nivel }}" href="/lugares/{{ x.l.slug }}" data-item data-texto="{{ x.l.nome }} {{ x.l.slug }} {{ x.l.descricao }} {{ x.fica_em }}">
+            {% if let Some(m) = x.l.referencias.first() %}<img src="/midia/{{ m }}" alt="" loading="lazy">{% else %}<span class="sem-img">🏞️</span>{% endif %}
+            <span class="texto"><strong>{{ x.l.nome }}</strong>
+              <small class="suave">@lugar:{{ x.l.slug }}{% if !x.fica_em.is_empty() %} · em {{ x.fica_em }}{% endif %}{% if x.l.referencias.len() > 0 %} · {{ x.l.referencias.len() }} imagem(ns){% endif %}</small></span>
           </a>
         {% endfor %}
         </div>
       </div>
     {% endif %}
   </section>
-  <section class="cartao largo">
+  <section class="cartao largo" id="novo">
     <h2>Novo lugar</h2>
     {% if let Some(e) = erro %}<p class="erro">{{ e }}</p>{% endif %}
     <form method="post" action="/lugares" class="grade-form">
-      <label>Nome <input name="nome" required placeholder="Castelo de areia"></label>
+      <label>Nome <input name="nome" required placeholder="Castelo de areia"{% if !dentro.is_empty() %} autofocus{% endif %}></label>
+      {% if !pais.is_empty() %}
+      <label>Fica dentro de <small class="suave">(opcional)</small>
+        <select name="dentro">
+          <option value="">— nenhum (lugar principal) —</option>
+          {% for p in pais %}<option value="{{ p.0 }}"{% if p.0 == dentro %} selected{% endif %}>{{ p.1 }}</option>{% endfor %}
+        </select></label>
+      {% endif %}
       <label class="inteiro">Como é o lugar <small class="suave">(o que nunca muda: formato, cores, objetos marcantes)</small>
         <textarea name="descricao" rows="3" placeholder="Castelo de areia na praia, com 3 torres redondas, bandeira azul no alto e um fosso com conchinhas em volta."></textarea></label>
       <label class="check inteiro"><input type="checkbox" name="gerar" value="1" checked> ✨ Já pedir o desenho com IA (se houver IA de imagem)</label>

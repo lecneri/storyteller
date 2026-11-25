@@ -137,3 +137,50 @@ test('faixa livre: números ganham "anos", texto fica como está', () => {
   assert.equal(L.faixaTexto('11 e 13 anos'), '11 e 13 anos');
   assert.equal(L.faixaTexto(''), 'todas as idades');
 });
+
+// Orla › Passarela › Caranguejo: o Caranguejo sem foto, a Passarela com 3 e a Orla com 1.
+const ORLA = [
+  { id: 'o', slug: 'orla', nome: 'Orla de Aracaju', descricao: 'calçadão à beira-mar', referencias: ['f-orla'], pai_id: null },
+  { id: 'p', slug: 'passarela', nome: 'Passarela do Caranguejo', descricao: 'bares coloridos', referencias: ['f-p1', 'f-p2', 'f-p3'], pai_id: 'o' },
+  { id: 'c', slug: 'caranguejo', nome: 'Caranguejo gigante', descricao: '', referencias: [], pai_id: 'p' },
+];
+
+test('lugar dentro de lugar: até 2 fotos do ponto, onde ele fica e a foto do lugar de cima quando falta', () => {
+  const ctx = { personagens, lugares: ORLA };
+  const pas = L.lugarDaPagina({ lugar: 'passarela' }, ctx);
+  assert.deepEqual(pas.refs, ['f-p1', 'f-p2']);
+  assert.equal(pas.onde, 'Orla de Aracaju');
+  const prompt = L.promptImagem({ cena: 'x', lugar: 'passarela', personagens: [{ slug: 'pedro', variante: 'normal' }] }, ctx);
+  assert.match(prompt, /Cenário: Imagens 2 e 3: Passarela do Caranguejo \(Orla de Aracaju\) — bares coloridos \(use as imagens só/);
+  assert.match(prompt, /sem textura de fotografia/);
+  // Ponto sem foto nem descrição: empresta a foto e a descrição do lugar de cima.
+  const car = L.lugarDaPagina({ lugar: 'caranguejo' }, ctx);
+  assert.deepEqual(car.refs, ['f-p1']);
+  assert.equal(car.emprestada, 'Passarela do Caranguejo');
+  assert.equal(car.descricao, 'bares coloridos');
+  assert.equal(car.onde, 'Passarela do Caranguejo, Orla de Aracaju');
+  assert.match(L.promptImagem({ cena: 'x', lugar: 'caranguejo' }, ctx), /a imagem mostra Passarela do Caranguejo, o lugar maior/);
+  assert.deepEqual(L.arvoreLugares(ORLA).map((x) => x.l.slug + x.nivel), ['orla0', 'passarela1', 'caranguejo2']);
+});
+
+test('desenho do lugar na história: automático com 2 páginas, e a página usa o desenho quando existe', () => {
+  const paginas = [{ lugar: 'passarela' }, { lugar: 'passarela' }, { lugar: 'orla' }, { lugar: 'Caverna' }];
+  assert.deepEqual(L.cenariosAutomaticos(paginas, ORLA), ['passarela']);
+  const pag = { cena: 'x', lugar: 'passarela', personagens: [{ slug: 'pedro', variante: 'normal' }] };
+  // Desenho ainda por fazer: vai o slug em `cenario` e a foto não entra no pedido (o servidor põe no fim).
+  const esperando = { personagens, lugares: ORLA, cenariosAuto: ['passarela'] };
+  assert.deepEqual(L.refsDoPedido(pag, esperando), { refs: ['img-normal'], cenario: 'passarela' });
+  assert.match(L.promptImagem(pag, esperando), /Cenário: Imagem 2: Passarela do Caranguejo/);
+  assert.deepEqual(L.refsDaPagina(pag, esperando), ['img-normal', 'f-p1']);
+  // Desenho pronto: é ele que vai, no lugar das fotos.
+  const pronto = { ...esperando, cenarios: { passarela: { id: 'desenho-1' } } };
+  assert.deepEqual(L.refsDoPedido(pag, pronto), { refs: ['img-normal', 'desenho-1'], cenario: null });
+  // Lugar de uma página só: vão as fotos direto.
+  assert.deepEqual(L.refsDoPedido({ lugar: 'orla' }, esperando), { refs: ['f-orla'], cenario: null });
+  const pedido = L.pedidoCenario('passarela', { lugares: ORLA, estilo: 'aquarela', faixa: '4-6' });
+  assert.deepEqual(pedido.refs, ['f-p1', 'f-p2']);
+  assert.match(pedido.prompt, /"Passarela do Caranguejo" \(Orla de Aracaju\), SEM nenhum personagem/);
+  assert.match(pedido.prompt, /Estilo: aquarela/);
+  assert.match(L.pedidoCenario('caranguejo', { lugares: ORLA }).prompt, /é de Passarela do Caranguejo, o lugar maior/);
+  assert.equal(L.pedidoCenario('nada', { lugares: ORLA }), null);
+});

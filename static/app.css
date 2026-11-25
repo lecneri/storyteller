@@ -345,3 +345,13 @@ a.linha-familia:hover { border-color:var(--cor); }
 .importacao { margin:10px 0; } .importacao textarea { width:100%; min-height:10rem; }
 
 .aviso .desfazer { color:inherit; text-decoration:underline; font-weight:700; padding:6px 4px; }
+
+/* Lugares em árvore (lugar › ponto › ponto). */
+.arvore-lugares { display:flex; flex-direction:column; gap:6px; }
+.linha-lugar { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:10px; text-decoration:none; color:inherit; background:rgba(0,0,0,.03); min-height:44px; }
+.linha-lugar:hover { background:rgba(0,0,0,.07); }
+.linha-lugar img, .linha-lugar .sem-img { width:48px; height:48px; object-fit:cover; border-radius:8px; flex-shrink:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.06); }
+.linha-lugar .texto { display:flex; flex-direction:column; min-width:0; }
+.linha-lugar.nivel-1 { margin-left:28px; }
+.linha-lugar.nivel-2 { margin-left:56px; }
+.mini-cenario { width:72px; height:96px; object-fit:cover; border-radius:8px; flex-shrink:0; }

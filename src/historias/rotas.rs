@@ -296,6 +296,7 @@ pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) 
         "vozes_sistema": crate::tts::VOZES.iter().map(|(id, n)| json!({ "id": id, "nome": n })).collect::<Vec<_>>(),
         "animacoes": ANIMACOES, "estilo": h.estilo,
         "referencia": h.referencia, "memoria": h.memoria, "continua": h.continua, "capa": h.capa,
+        "cenarios": super::imagens::cenarios(&st, id).await,
         "versao": sqlx::query_scalar::<_, i32>("SELECT versao FROM conteudo.historias WHERE id = $1").bind(id).fetch_one(&st.db).await.unwrap_or(0),
         "musica": h.musica.map(|m| json!({ "id": m, "volume": h.musica_volume, "credito": h.musica_credito })),
         "musicas_modelo": crate::musica::modelos(&st).await.unwrap_or_default(),
@@ -578,6 +579,12 @@ pub async fn mencoes(State(st): State<AppState>, s: Sessao) -> Response {
     .bind(s.familia_id)
     .fetch_all(&st.db)
     .await;
+    // Lugares em ordem de árvore, com onde cada um fica ("Orla › Passarela").
+    let todos = crate::lugares::da_familia(&st, s.familia_id).await;
+    let lugares: Vec<serde_json::Value> = crate::lugares::arvore(&todos)
+        .into_iter()
+        .map(|(l, _)| json!({ "slug": l.slug, "nome": l.nome, "onde": crate::lugares::fica_em(&todos, l) }))
+        .collect();
     match (personagens, historias) {
         (Ok(p), Ok(h)) => Json(json!({
             "personagens": p.iter().map(|p| json!({
@@ -591,8 +598,7 @@ pub async fn mencoes(State(st): State<AppState>, s: Sessao) -> Response {
             "estantes": sqlx::query_as::<_, (String, String)>("SELECT slug, nome FROM conteudo.estantes WHERE familia_id = $1 ORDER BY ordem, nome")
                 .bind(s.familia_id).fetch_all(&st.db).await.unwrap_or_default().into_iter()
                 .map(|(slug, nome)| json!({ "slug": slug, "nome": nome })).collect::<Vec<_>>(),
-            "lugares": crate::lugares::da_familia(&st, s.familia_id).await.into_iter()
-                .map(|l| json!({ "slug": l.slug, "nome": l.nome })).collect::<Vec<_>>(),
+            "lugares": lugares,
             "historias": h.into_iter().map(|(slug, titulo)| json!({ "slug": slug, "titulo": titulo })).collect::<Vec<_>>(),
         }))
         .into_response(),

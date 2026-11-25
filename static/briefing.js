@@ -55,7 +55,10 @@
         if (!simples) {
           const t = termo.startsWith('lugar:') ? termo.slice(6) : termo;
           for (const l of dados.lugares || []) {
-            if (norm('lugar ' + l.slug + ' ' + l.nome).includes(t)) opcoes.push({ txt: '@lugar:' + l.slug, rot: '📍 ' + l.nome });
+            // Ponto de um lugar maior: mostra onde fica ("Caranguejo — Orla › Passarela"); a citação é só o @ dele.
+            if (norm('lugar ' + l.slug + ' ' + l.nome + ' ' + (l.onde || '')).includes(t)) {
+              opcoes.push({ txt: '@lugar:' + l.slug, rot: '📍 ' + l.nome + (l.onde ? ' — ' + l.onde : '') });
+            }
           }
         }
         for (const p of dados.personagens) {
@@ -160,8 +163,11 @@
         achados.push({ rot: '👥 ' + g.nome + ': ' + nomes.join(', '), remover: () => { ta.value = ta.value.replace(new RegExp('@grupo:' + g.slug + '\\s?', 'gi'), ''); detectar(); } });
       }
       for (const l of memoria ? [] : dados.lugares || []) {
-        if (!new RegExp('@lugar:' + l.slug + '(?![a-z0-9-])', 'i').test(texto)) continue;
-        achados.push({ rot: '📍 ' + l.nome, remover: () => { ta.value = ta.value.replace(new RegExp('@lugar:' + l.slug + '\\s?', 'gi'), ''); detectar(); } });
+        // Vale também o caminho inteiro (@lugar:orla:passarela): conta o último trecho.
+        const cita = '@lugar:(?:[a-z0-9-]+:)*' + l.slug + '(?!:?[a-z0-9-])';
+        if (!new RegExp(cita, 'i').test(texto)) continue;
+        achados.push({ rot: '📍 ' + l.nome + (l.onde ? ' (' + l.onde + ')' : ''),
+          remover: () => { ta.value = ta.value.replace(new RegExp(cita + '\\s?', 'gi'), ''); detectar(); } });
       }
       for (const h of dados.historias) {
         if (new RegExp('#' + h.slug + '(?![a-z0-9-])', 'i').test(texto)) {

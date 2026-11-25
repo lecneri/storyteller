@@ -1,9 +1,13 @@
 //! Imagens da história pela fila do servidor (crate::fila_imagens): o pedido volta na hora e o editor acompanha.
 //! O editor monta o prompt e as referências; a imagem pronta vai direto para a página certa (pela `chave`
 //! da página, que não muda se as páginas forem reordenadas) ou para a capa.
+//!
+//! Desenho do lugar ("cenário"): um lugar da família que aparece em várias páginas ganha, em cada história,
+//! um desenho no estilo dela, feito das fotos do lugar. As páginas que dependem dele esperam na fila e o
+//! levam como referência (ver `fila_imagens`).
 
 use axum::{
-    extract::{Path, State},
+    extract::{Multipart, Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -25,11 +29,26 @@ pub struct PedidoPagina {
     prompt: String,
     #[serde(default)]
     refs: Vec<Uuid>,
+    /// Slug do lugar cujo desenho esta página espera (o servidor põe o desenho como última referência).
+    #[serde(default)]
+    cenario: Option<String>,
+}
+
+/// Desenho de um lugar da família no estilo desta história.
+#[derive(Deserialize)]
+pub struct PedidoCenario {
+    slug: String,
+    prompt: String,
+    #[serde(default)]
+    refs: Vec<Uuid>,
 }
 
 #[derive(Deserialize)]
 pub struct Pedido {
     paginas: Vec<PedidoPagina>,
+    /// Desenhos de lugar que as páginas esperam (só entram os que ainda não existem nem estão na fila).
+    #[serde(default)]
+    cenarios: Vec<PedidoCenario>,
 }
 
 async fn da_familia(st: &AppState, s: &Sessao, id: Uuid) -> Result<(), Response> {
@@ -40,8 +59,47 @@ async fn da_familia(st: &AppState, s: &Sessao, id: Uuid) -> Result<(), Response>
     }
 }
 
-fn pedido_pagina(historia: Uuid, alvo: &'static str, chave: Option<String>, prompt: String, refs: Vec<Uuid>) -> PedidoFila {
-    PedidoFila { alvo, historia: Some(historia), chave, variante: None, lugar: None, prompt, refs, pasta: format!("historias/{historia}/midia"), recortar: false }
+fn pedido_pagina(historia: Uuid, alvo: &'static str, chave: Option<String>, prompt: String, refs: Vec<Uuid>, cenario: Option<String>) -> PedidoFila {
+    let pasta = format!("historias/{historia}/midia");
+    PedidoFila { alvo, historia: Some(historia), chave, variante: None, lugar: None, cenario, prompt, refs, pasta, recortar: false }
+}
+
+/// Desenhos de lugar desta história: slug do lugar → mídia.
+pub async fn cenarios(st: &AppState, historia: Uuid) -> serde_json::Value {
+    let linhas: Vec<(String, Uuid)> = sqlx::query_as("SELECT lugar, midia FROM conteudo.cenarios WHERE historia_id = $1")
+        .bind(historia)
+        .fetch_all(&st.db)
+        .await
+        .unwrap_or_default();
+    linhas.into_iter().map(|(slug, m)| (slug, json!({ "id": m }))).collect::<serde_json::Map<_, _>>().into()
+}
+
+/// Dos desenhos pedidos, os que faltam fazer: lugar que é da família, sem desenho nesta história (salvo `refazer`)
+/// e sem pedido ativo na fila.
+async fn cenarios_a_fazer(st: &AppState, s: &Sessao, historia: Uuid, pedidos: Vec<PedidoCenario>, refazer: bool) -> Vec<PedidoFila> {
+    if pedidos.is_empty() {
+        return Vec::new();
+    }
+    let da_familia: Vec<String> = crate::lugares::da_familia(st, s.familia_id).await.into_iter().map(|l| l.slug).collect();
+    let prontos = cenarios(st, historia).await;
+    let na_fila: Vec<String> = fila_imagens::da_historia(st, s.familia_id, historia)
+        .await
+        .into_iter()
+        .filter(|i| i.ativo() && i.alvo == "cenario")
+        .filter_map(|i| i.cenario)
+        .collect();
+    let mut v: Vec<PedidoFila> = Vec::new();
+    for c in pedidos {
+        let repetido = v.iter().any(|x| x.cenario.as_deref() == Some(c.slug.as_str()));
+        if c.prompt.trim().is_empty() || repetido || !da_familia.contains(&c.slug) || na_fila.contains(&c.slug) {
+            continue;
+        }
+        if !refazer && prontos.get(&c.slug).is_some() {
+            continue;
+        }
+        v.push(pedido_pagina(historia, "cenario", None, c.prompt, c.refs, Some(c.slug)));
+    }
+    v
 }
 
 /// Páginas que a fila ainda vai preencher ou acabou de preencher: o salvar do editor (que pode estar
@@ -65,15 +123,18 @@ pub async fn pedir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, 
     if fila_imagens::da_historia(&st, s.familia_id, id).await.iter().any(|i| i.ativo() && i.lote.is_some()) {
         return erro_json("As imagens desta história já estão sendo geradas.");
     }
-    let pedidos: Vec<PedidoFila> = p
+    let paginas: Vec<PedidoFila> = p
         .paginas
         .into_iter()
         .filter(|x| !x.chave.trim().is_empty() && !x.prompt.trim().is_empty())
-        .map(|x| pedido_pagina(id, "pagina", Some(x.chave), x.prompt, x.refs))
+        .map(|x| pedido_pagina(id, "pagina", Some(x.chave), x.prompt, x.refs, x.cenario.filter(|c| !c.is_empty())))
         .collect();
-    if pedidos.is_empty() {
+    if paginas.is_empty() {
         return erro_json("Nenhuma página para gerar.");
     }
+    // Os desenhos dos lugares entram antes das páginas (no mesmo lote).
+    let mut pedidos = cenarios_a_fazer(&st, &s, id, p.cenarios, false).await;
+    pedidos.extend(paginas);
     match fila_imagens::pedir(&st, s.familia_id, &s.familia_slug, pedidos, LOTE).await {
         Ok(_) => Json(json!({ "ok": true })).into_response(),
         Err(e) => erro_json(format!("{e:#}")),
@@ -90,6 +151,12 @@ pub struct PedidoUma {
     chave: Option<String>,
     #[serde(default)]
     capa: bool,
+    /// Slug do lugar cujo desenho esta imagem espera.
+    #[serde(default)]
+    cenario: Option<String>,
+    /// O desenho desse lugar, para pedir junto se ainda não existe.
+    #[serde(default)]
+    cenarios: Vec<PedidoCenario>,
 }
 
 /// POST /historias/{id}/imagem-ia: ✨ Gerar de uma página ou da capa (passa na frente dos lotes).
@@ -111,9 +178,83 @@ pub async fn pedir_uma(State(st): State<AppState>, s: Sessao, Path(id): Path<Uui
         return erro_json("Esta imagem já está na fila.");
     }
     let chave = if alvo == "capa" { None } else { chave };
-    match fila_imagens::pedir(&st, s.familia_id, &s.familia_slug, vec![pedido_pagina(id, alvo, chave, p.prompt, p.refs)], AVULSO).await {
+    // O desenho do lugar (se falta) entra antes, como pedido avulso próprio.
+    for c in cenarios_a_fazer(&st, &s, id, p.cenarios, false).await {
+        if let Err(e) = fila_imagens::pedir(&st, s.familia_id, &s.familia_slug, vec![c], AVULSO).await {
+            return erro_json(format!("{e:#}"));
+        }
+    }
+    let pedido = pedido_pagina(id, alvo, chave, p.prompt, p.refs, p.cenario.filter(|c| !c.is_empty()));
+    match fila_imagens::pedir(&st, s.familia_id, &s.familia_slug, vec![pedido], AVULSO).await {
         Ok(ids) => Json(json!({ "id": ids.first() })).into_response(),
         Err(e) => erro_json(format!("{e:#}")),
+    }
+}
+
+/// POST /historias/{id}/cenario: desenha (ou desenha de novo) um lugar no estilo desta história.
+pub async fn pedir_cenario(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, Json(c): Json<PedidoCenario>) -> Response {
+    if let Err(r) = da_familia(&st, &s, id).await {
+        return r;
+    }
+    let Some(pedido) = cenarios_a_fazer(&st, &s, id, vec![c], true).await.pop() else {
+        return erro_json("Este desenho já está na fila (ou o lugar não é da família).");
+    };
+    match fila_imagens::pedir(&st, s.familia_id, &s.familia_slug, vec![pedido], AVULSO).await {
+        Ok(ids) => Json(json!({ "id": ids.first() })).into_response(),
+        Err(e) => erro_json(format!("{e:#}")),
+    }
+}
+
+/// POST /historias/{id}/cenario/{slug}/enviar (multipart): usa uma imagem da família como desenho do lugar.
+pub async fn enviar_cenario(State(st): State<AppState>, s: Sessao, Path((id, slug)): Path<(Uuid, String)>, mut mp: Multipart) -> Response {
+    if let Err(r) = da_familia(&st, &s, id).await {
+        return r;
+    }
+    if !crate::lugares::da_familia(&st, s.familia_id).await.iter().any(|l| l.slug == slug) {
+        return erro_json("Lugar não encontrado.");
+    }
+    let bytes = loop {
+        match mp.next_field().await {
+            Ok(Some(campo)) if campo.file_name().is_some() => match campo.bytes().await {
+                Ok(b) => break b,
+                Err(_) => return erro_json("Arquivo grande demais."),
+            },
+            Ok(Some(_)) => continue,
+            Ok(None) => return erro_json("Nenhum arquivo enviado."),
+            Err(_) => return erro_json("Envio inválido."),
+        }
+    };
+    let Some((mime, ext)) = crate::midia::tipo_imagem(&bytes) else {
+        return erro_json("Só imagens PNG, JPG, WebP ou GIF.");
+    };
+    let pasta = format!("familias/{}/historias/{id}/midia", s.familia_slug);
+    let midia = match crate::midia::salvar(&st, s.familia_id, &pasta, &bytes, mime, ext).await {
+        Ok(m) => m,
+        Err(e) => return erro_interno(e),
+    };
+    let r = sqlx::query(
+        "INSERT INTO conteudo.cenarios (historia_id, lugar, midia) VALUES ($1, $2, $3)
+         ON CONFLICT (historia_id, lugar) DO UPDATE SET midia = $3, criado_em = now()",
+    )
+    .bind(id)
+    .bind(&slug)
+    .bind(midia)
+    .execute(&st.db)
+    .await;
+    match r {
+        Ok(_) => Json(json!({ "id": midia })).into_response(),
+        Err(e) => erro_interno(e.into()),
+    }
+}
+
+/// POST /historias/{id}/cenario/{slug}/remover: a história volta a usar as fotos do lugar.
+pub async fn remover_cenario(State(st): State<AppState>, s: Sessao, Path((id, slug)): Path<(Uuid, String)>) -> Response {
+    if let Err(r) = da_familia(&st, &s, id).await {
+        return r;
+    }
+    match sqlx::query("DELETE FROM conteudo.cenarios WHERE historia_id = $1 AND lugar = $2").bind(id).bind(&slug).execute(&st.db).await {
+        Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => erro_interno(e.into()),
     }
 }
 
@@ -151,6 +292,7 @@ pub async fn estado(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>)
         "fonte": fonte.filter(|f| filas.contains(f)),
         "filas": filas.iter().map(|f| json!({ "id": f, "nome": crate::imagem::nome_fila(f) })).collect::<Vec<_>>(),
         "itens": itens.iter().map(fila_imagens::Situacao::json).collect::<Vec<_>>(),
+        "cenarios": cenarios(&st, id).await,
     }))
     .into_response()
 }

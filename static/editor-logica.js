@@ -53,21 +53,110 @@
     });
   }
 
-  // Lugar da página: um da família (pag.lugar = slug, com imagem) ou um só desta história (pag.lugar = nome).
+  // Lugares acima de um lugar da família (o pai, o avô...), do mais perto ao mais longe.
+  function ancestrais(lugares, l) {
+    const v = [];
+    let pai = l.pai_id;
+    while (pai && v.length < 8) {
+      const p = (lugares || []).find((x) => x.id === pai);
+      if (!p || p === l || v.includes(p)) break;
+      v.push(p);
+      pai = p.pai_id;
+    }
+    return v;
+  }
+
+  // Lista em ordem de árvore, com o nível de cada um (0 = topo): [{ l, nivel }].
+  function arvoreLugares(lugares) {
+    const v = [];
+    const descer = (pai, nivel) => {
+      for (const l of lugares) {
+        if ((l.pai_id || null) !== pai || v.some((x) => x.l === l) || nivel > 8) continue;
+        v.push({ l, nivel });
+        if (l.id) descer(l.id, nivel + 1);
+      }
+    };
+    descer(null, 0);
+    // Pai que não está na lista: o lugar aparece no topo.
+    for (const l of lugares) if (!v.some((x) => x.l === l)) v.push({ l, nivel: 0 });
+    return v;
+  }
+
+  // Fotos de um lugar da família para as histórias: até 2 dele; sem nenhuma, a primeira do lugar de cima
+  // mais próximo que tenha (`emprestada` = nome desse lugar).
+  function fotosDoLugar(lugares, f) {
+    const proprias = (f.referencias || []).slice(0, 2);
+    if (proprias.length) return { fotos: proprias, emprestada: null };
+    const a = ancestrais(lugares, f).find((x) => (x.referencias || []).length);
+    return a ? { fotos: [a.referencias[0]], emprestada: a.nome } : { fotos: [], emprestada: null };
+  }
+
+  // Lugares da família que ganham sozinhos um desenho no estilo da história: os que têm foto (própria ou do
+  // lugar de cima) e aparecem em 2 páginas ou mais. Devolve os slugs.
+  function cenariosAutomaticos(paginas, lugares) {
+    const conta = {};
+    for (const p of paginas || []) if (p.lugar) conta[p.lugar] = (conta[p.lugar] || 0) + 1;
+    return (lugares || []).filter((l) => conta[l.slug] >= 2 && fotosDoLugar(lugares, l).fotos.length).map((l) => l.slug);
+  }
+
+  // Lugar da página: um da família (pag.lugar = slug) ou um só desta história (pag.lugar = nome).
+  // Num lugar da família, `refs` são as imagens que vão junto:
+  // - o desenho do lugar nesta história (ctx.cenarios[slug]), se já existe;
+  // - senão as fotos da ficha (até 2; só 1 se o desenho está para ser feito: `pendente` = slug, e o servidor
+  //   troca a foto pelo desenho quando ele ficar pronto).
   function lugarDaPagina(pag, ctx) {
     if (!pag.lugar) return null;
     const f = (ctx.lugares || []).find((l) => l.slug === pag.lugar);
-    if (f) return { nome: f.nome, descricao: f.descricao || '', ref: (f.referencias || [])[0] || null };
+    if (f) {
+      const acima = ancestrais(ctx.lugares, f);
+      const { fotos, emprestada } = fotosDoLugar(ctx.lugares, f);
+      const desenho = ((ctx.cenarios || {})[f.slug] || {}).id || null;
+      const auto = !desenho && fotos.length && (ctx.cenariosAuto || []).includes(f.slug);
+      const refs = desenho ? [desenho] : auto ? fotos.slice(0, 1) : fotos;
+      return { slug: f.slug, nome: f.nome, descricao: f.descricao || (acima[0] && acima[0].descricao) || '',
+        onde: acima.map((x) => x.nome).join(', '), refs, ref: refs[0] || null, desenho,
+        emprestada: desenho ? null : emprestada, pendente: auto ? f.slug : null };
+    }
     const h = (ctx.lugaresHistoria || []).find((l) => l.nome === pag.lugar);
-    return h ? { nome: h.nome, descricao: h.descricao || '', ref: null } : null;
+    return h ? { nome: h.nome, descricao: h.descricao || '', onde: '', refs: [], ref: null } : null;
   }
 
   // Imagens que vão junto no pedido, na ordem do prompt: personagens e depois o lugar.
   function refsDaPagina(pag, ctx) {
     const v = referencias(ctx.personagens, pag).filter((r) => r.ref).map((r) => r.ref);
     const l = lugarDaPagina(pag, ctx);
-    if (l && l.ref) v.push(l.ref);
-    return v;
+    return l ? v.concat(l.refs) : v;
+  }
+
+  // O que vai para a fila do servidor: as imagens e, se o desenho do lugar ainda vai ser feito, o slug dele em
+  // `cenario` (a imagem do lugar não vai: o servidor põe o desenho, ou a foto se ele falhar, no fim da lista).
+  function refsDoPedido(pag, ctx) {
+    const l = lugarDaPagina(pag, ctx);
+    if (!l || !l.pendente) return { refs: refsDaPagina(pag, ctx), cenario: null };
+    return { refs: referencias(ctx.personagens, pag).filter((r) => r.ref).map((r) => r.ref), cenario: l.pendente };
+  }
+
+  // Desenho de um lugar da família no estilo desta história (sem personagens), feito a partir das fotos dele.
+  // Devolve { prompt, refs } ou null se o lugar não tem nenhuma foto.
+  function pedidoCenario(slug, ctx) {
+    const f = (ctx.lugares || []).find((l) => l.slug === slug);
+    if (!f) return null;
+    const { fotos, emprestada } = fotosDoLugar(ctx.lugares, f);
+    if (!fotos.length) return null;
+    const acima = ancestrais(ctx.lugares, f);
+    const onde = acima.map((x) => x.nome).join(', ');
+    const desc = (f.descricao || '').trim();
+    return { refs: fotos, prompt: [
+      'Ilustração de livro, formato retrato 3:4: o cenário "' + f.nome + '"' + (onde ? ' (' + onde + ')' : '') + ', SEM nenhum personagem, pessoa ou animal.',
+      'Estilo: ' + (ctx.estilo ? ctx.estilo + ', ' : '') + 'cores vivas, traço limpo, adequado a um livro para ' + faixaTexto(ctx.faixa) + '.',
+      desc ? 'Como é o lugar: ' + desc : null,
+      emprestada
+        ? 'A imagem anexada é de ' + emprestada + ', o lugar maior em que este ponto fica: use-a para o ambiente e as cores, e desenhe o ponto pela descrição.'
+        : (fotos.length > 1 ? 'As imagens anexadas são' : 'A imagem anexada é') + ' deste lugar (pode ser foto real): redesenhe o lugar neste estilo de ilustração, ' +
+          'mantendo o formato, os objetos marcantes e as cores.',
+      'Sem textura de fotografia. Não desenhe as pessoas, os carros, as placas nem os textos que apareçam nas imagens.',
+      'Luz de dia neutra, enquadramento amplo mostrando o lugar inteiro. Não escreva nenhum texto, letra ou número na imagem.',
+    ].filter(Boolean).join('\n') };
   }
 
   // ctx: { personagens, secundarios, lugares, lugaresHistoria, estilo, faixa }
@@ -85,10 +174,17 @@
     }
     const comImagem = refs.some((r) => r.num);
     const lugar = lugarDaPagina(pag, ctx);
-    const numLugar = lugar && lugar.ref ? refs.filter((r) => r.num).length + 1 : null;
-    const cenario = lugar ? 'Cenário: ' + (numLugar ? 'Imagem ' + numLugar + ': ' : '') + lugar.nome +
-      (lugar.descricao ? ' — ' + lugar.descricao.trim().replace(/[.\s]+$/, '') : '') +
-      (numLugar ? ' (use a imagem só para o formato, os objetos e as cores do lugar; a luz, a hora do dia e o clima seguem a cena)' : '') +
+    const numLugar = lugar && lugar.refs.length ? refs.filter((r) => r.num).length + 1 : null;
+    const duas = numLugar && lugar.refs.length > 1;
+    // A imagem do lugar pode ser uma foto real ou o desenho dele: nos dois casos o traço é o da história.
+    const comoUsar = !numLugar ? '' : lugar.emprestada
+      ? ' (a imagem mostra ' + lugar.emprestada + ', o lugar maior em que este ponto fica: use-a para o ambiente e as cores, no estilo desta ilustração, ' +
+        'e desenhe o ponto pela descrição; a luz, a hora do dia e o clima seguem a cena)'
+      : ' (use ' + (duas ? 'as imagens' : 'a imagem') + ' só para o formato, os objetos e as cores do lugar, desenhando no estilo desta ilustração, ' +
+        'sem textura de fotografia e sem as pessoas, carros ou textos que apareçam ' + (duas ? 'nelas' : 'nela') + '; a luz, a hora do dia e o clima seguem a cena)';
+    const cenario = lugar ? 'Cenário: ' + (numLugar ? (duas ? 'Imagens ' + numLugar + ' e ' + (numLugar + 1) : 'Imagem ' + numLugar) + ': ' : '') + lugar.nome +
+      (lugar.onde ? ' (' + lugar.onde + ')' : '') +
+      (lugar.descricao ? ' — ' + lugar.descricao.trim().replace(/[.\s]+$/, '') : '') + comoUsar +
       '. O lugar deve ser reconhecível e igual em todas as páginas.' : null;
     return [
       'Ilustração de livro, página inteira, formato retrato 3:4.',
@@ -161,7 +257,8 @@
     return /^[0-9 -]+$/.test(f) ? f + ' anos' : f;
   }
 
-  const api = { faixaTexto, adivinharTipo, chaveVoz, nomeVoz, miniatura, varianteDe, referencias, promptImagem, promptAnimacao, lugarDaPagina, refsDaPagina,
+  const api = { faixaTexto, adivinharTipo, chaveVoz, nomeVoz, miniatura, varianteDe, referencias, promptImagem, promptAnimacao, lugarDaPagina, refsDaPagina, refsDoPedido, pedidoCenario,
+    cenariosAutomaticos, arvoreLugares, ancestrais, fotosDoLugar,
     vozDoSecundario, secundarioVirouPersonagem, renomearSecundario };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.EditorLogica = api;

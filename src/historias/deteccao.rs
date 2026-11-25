@@ -139,8 +139,9 @@ pub fn detectar(briefing: &str, todos: &[PersonagemIA]) -> Vec<NaCena> {
 pub fn lugares_citados(briefing: &str) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for parte in briefing.split("@lugar:").skip(1) {
-        let token: String = parte.chars().take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect();
-        let s = util::slug(&token);
+        // Aceita o caminho inteiro (@lugar:orla:passarela:caranguejo): vale o último trecho, que é o lugar citado.
+        let token: String = parte.chars().take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_' || *c == ':').collect();
+        let s = util::slug(token.split(':').rfind(|t| !t.is_empty()).unwrap_or_default());
         if !s.is_empty() && !v.contains(&s) {
             v.push(s);
         }
@@ -232,6 +233,8 @@ mod testes {
     fn lugar_citado_nao_vira_personagem() {
         assert_eq!(lugares_citados("O @pedro no @lugar:castelo-de-areia e depois no @lugar:Escola."), vec!["castelo-de-areia", "escola"]);
         assert!(lugares_citados("sem lugar").is_empty());
+        // O caminho inteiro também vale: conta o último trecho. Dois-pontos de pontuação não atrapalham.
+        assert_eq!(lugares_citados("No @lugar:orla:passarela-do-caranguejo:caranguejo e no @lugar:orla: depois."), vec!["caranguejo", "orla"]);
         let todos = vec![p("pedro", "Pedro", &[], &[])];
         let achados = detectar("O @pedro no @lugar:castelo", &todos);
         assert_eq!(achados.iter().map(|a| a.slug.as_str()).collect::<Vec<_>>(), vec!["pedro"]);

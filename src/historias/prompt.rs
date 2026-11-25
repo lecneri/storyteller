@@ -261,7 +261,9 @@ pub fn bloco_lugares(da_familia: &[Value]) -> String {
         String::new()
     } else {
         format!(
-            "LUGARES DA FAMÍLIA (use pelo slug em \"lugar\" nas páginas que se passam neles; a aparência é a da descrição):\n{}\n",
+            "LUGARES DA FAMÍLIA (use pelo slug em \"lugar\" nas páginas que se passam neles; a aparência é a da descrição). \
+             \"fica_em\" diz dentro de qual lugar ele está: são pontos do mesmo lugar maior, e os personagens podem ir de um a outro. \
+             Em cada página use o slug do ponto mais específico em que a cena acontece (o lugar maior só quando não for num ponto):\n{}\n",
             serde_json::to_string_pretty(da_familia).unwrap_or_default()
         )
     };

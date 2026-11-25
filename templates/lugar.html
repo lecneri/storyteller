@@ -3,7 +3,7 @@
 {% block corpo %}
 {% include "topo.html" %}
 <main class="conteudo">
-  <p class="largo"><a href="/lugares">← Lugares</a></p>
+  <p class="largo"><a href="/lugares">← Lugares</a>{% for c in caminho %} › <a href="/lugares/{{ c.slug }}">{{ c.nome }}</a>{% endfor %}</p>
   {% if let Some(e) = erro %}<p class="erro largo">{{ e }}</p>{% endif %}
   <section class="cartao largo">
     <h2>📍 {{ l.nome }}</h2>
@@ -11,6 +11,11 @@
       <label>Nome <input name="nome" value="{{ l.nome }}" required></label>
       <label>@ para citar <small class="suave">(no briefing: @lugar:{{ l.slug }})</small>
         <input name="arroba" value="{{ l.slug }}" pattern="@?[A-Za-z0-9\- ]+" title="Letras, números e hífen"></label>
+      <label>Fica dentro de
+        <select name="dentro">
+          <option value="">— nenhum (lugar principal) —</option>
+          {% for p in pais %}<option value="{{ p.0 }}"{% if p.2 %} selected{% endif %}>{{ p.1 }}</option>{% endfor %}
+        </select></label>
       <label class="inteiro">Como é o lugar <small class="suave">(o que nunca muda; luz, hora e clima vêm da cena)</small>
         <textarea name="descricao" rows="4">{{ l.descricao }}</textarea></label>
       <button type="submit">💾 Salvar</button>
@@ -18,14 +23,16 @@
   </section>
   <section class="cartao largo">
     <h2>🖼️ Imagens de referência</h2>
-    <p class="suave">A primeira vai junto no pedido de cada página que se passa aqui, para o lugar sair igual.</p>
+    <p class="suave">As duas primeiras servem de base para o desenho deste lugar em cada história. Podem ser fotos reais: a história redesenha o lugar no estilo dela.</p>
     {% if !l.referencias.is_empty() %}
     <div class="minis imgs-variante">
       {% for ref_id in l.referencias %}<div class="foto-kit">{% include "miniatura.html" %}
         <form method="post" action="/lugares/{{ l.slug }}/tirar-ref/{{ ref_id }}" class="inline" onsubmit="return confirm('Tirar esta imagem do lugar?')">
-          <button type="submit" class="link">🗑 tirar</button></form></div>{% endfor %}
+          <button type="submit" class="link">🗑 tirar</button></form>
+        {% if !loop.first %}<form method="post" action="/lugares/{{ l.slug }}/principal/{{ ref_id }}" class="inline">
+          <button type="submit" class="link" title="Passa a ser a primeira (a mais usada nas histórias)">⭐ principal</button></form>{% endif %}</div>{% endfor %}
     </div>
-    {% else %}<p class="suave">Sem imagem ainda: nas histórias vai só a descrição.</p>{% endif %}
+    {% else %}<p class="suave">{% if let Some(n) = foto_de %}Sem imagem própria: nas histórias vai a imagem de {{ n }} (o lugar em que este fica) e a descrição daqui.{% else %}Sem imagem ainda: nas histórias vai só a descrição.{% endif %}</p>{% endif %}
     {% for item in self.na_fila() %}<p class="na-fila" data-fila-imagem="{{ item.id }}">{{ item.rotulo() }}</p>{% endfor %}
     {% if let Some(f) = self.falha() %}<p class="erro">{{ f }}</p>{% endif %}
     <div class="acoes-variante">
@@ -49,7 +56,27 @@
     </div>
   </section>
   <section class="cartao largo">
+    <h2>📌 Pontos dentro de {{ l.nome }}</h2>
+    {% if pontos.is_empty() %}<p class="suave">Nenhum ponto ainda. Um ponto é um pedaço deste lugar com cara própria (ex.: na orla, os arcos e a passarela), com fotos só dele.</p>
+    {% else %}
+    <div class="arvore-lugares">
+      {% for x in pontos %}
+      <a class="linha-lugar nivel-{{ x.nivel - 1 }}" href="/lugares/{{ x.l.slug }}">
+        {% if let Some(m) = x.l.referencias.first() %}<img src="/midia/{{ m }}" alt="" loading="lazy">{% else %}<span class="sem-img">🏞️</span>{% endif %}
+        <span class="texto"><strong>{{ x.l.nome }}</strong> <small class="suave">@lugar:{{ x.l.slug }}</small></span>
+      </a>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if self.cabe_ponto() %}<p><a class="botao secundario" href="/lugares?dentro={{ l.slug }}#novo">➕ Novo ponto aqui</a></p>
+    {% else %}<p class="suave">Este já é o último nível (são no máximo 3).</p>{% endif %}
+  </section>
+  <section class="cartao largo">
     <form method="post" action="/lugares/{{ l.slug }}/apagar" data-confirmar="Apagar o lugar {{ l.nome }}? As histórias que já usam ficam só com o nome." onsubmit="return confirm(this.dataset.confirmar)">
+      {% if !pontos.is_empty() %}
+      <p><label class="check"><input type="checkbox" name="pontos" value="1"> Apagar também os {{ pontos.len() }} ponto(s) de dentro</label>
+        <small class="suave">Desmarcado, os pontos continuam e sobem de nível.</small></p>
+      {% endif %}
       <button type="submit" class="link perigo">🗑 Apagar lugar</button></form>
   </section>
 </main>
