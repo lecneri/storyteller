@@ -245,6 +245,8 @@ struct PaginaEstante {
     personagens: Vec<PersonagemOpcao>,
     outras: Vec<SemEstante>,
     ultima_faixa: String,
+    /// Última história criada nesta estante: (slug, título), para a caixa "Continua da última história".
+    ultima: Option<(String, String)>,
     /// Memória das histórias da estante: (id, título, itens).
     memoria: Vec<(Uuid, String, Vec<String>)>,
 }
@@ -283,7 +285,8 @@ pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(slug): Path<Strin
         (Ok(personagens), Ok(outras)) => {
             let ultima_faixa = crate::historias::ultima_faixa(&st, s.familia_id).await;
             let memoria = memoria_da_estante(&st, e.id).await;
-            render(PaginaEstante { s, e, personagens, outras, ultima_faixa, memoria })
+            let ultima = crate::historias::ultima_historia(&st, s.familia_id, Some(e.id)).await;
+            render(PaginaEstante { s, e, personagens, outras, ultima_faixa, ultima, memoria })
         }
         (Err(e), _) | (_, Err(e)) => erro_interno(e.into()),
     }

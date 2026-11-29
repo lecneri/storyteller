@@ -121,8 +121,9 @@ pub fn detectar(briefing: &str, todos: &[PersonagemIA]) -> Vec<NaCena> {
         }
     }
 
-    // Menções indiretas: nome ou apelido como palavra inteira
-    let texto = format!("-{}-", util::slug(briefing));
+    // Menções indiretas: nome ou apelido como palavra inteira. Não conta o que está dentro de uma citação de
+    // história (#super-pedro-e-o-bodezilla) ou de lugar (@lugar:passarela-do-caranguejo): ali é só o nome delas.
+    let texto = format!("-{}-", util::slug(&sem_citacoes(briefing)));
     for p in todos {
         let mut nomes = vec![p.nome.clone()];
         if let Some(a) = p.ficha.get("apelidos").and_then(Value::as_array) {
@@ -133,6 +134,28 @@ pub fn detectar(briefing: &str, todos: &[PersonagemIA]) -> Vec<NaCena> {
         }
     }
     achados
+}
+
+/// O briefing sem os trechos `#historia...` e `@lugar:...` (para procurar nomes de personagens no texto corrido).
+fn sem_citacoes(briefing: &str) -> String {
+    let da_citacao = |c: char| c.is_alphanumeric() || c == '-' || c == '_' || c == ':';
+    let mut saida = String::new();
+    let mut resto = briefing;
+    while let Some(i) = resto.find(['#', '@']) {
+        let (antes, depois) = resto.split_at(i);
+        saida.push_str(antes);
+        let corpo = &depois[1..];
+        let fim = corpo.find(|c: char| !da_citacao(c)).unwrap_or(corpo.len());
+        // "@pedro" continua no texto (a menção direta já foi tratada e o nome dele pode ser igual ao slug).
+        if depois.starts_with('@') && !corpo.starts_with("lugar:") {
+            saida.push_str(&depois[..1 + fim]);
+        } else {
+            saida.push(' ');
+        }
+        resto = &corpo[fim..];
+    }
+    saida.push_str(resto);
+    saida
 }
 
 /// Lugares citados no briefing com `@lugar:slug`.
@@ -233,6 +256,12 @@ mod testes {
     fn lugar_citado_nao_vira_personagem() {
         assert_eq!(lugares_citados("O @pedro no @lugar:castelo-de-areia e depois no @lugar:Escola."), vec!["castelo-de-areia", "escola"]);
         assert!(lugares_citados("sem lugar").is_empty());
+        // Nome de personagem dentro do nome de uma história ou de um lugar não cita o personagem.
+        let gente = vec![p("pedro", "Pedro", &[], &[]), p("bode", "Bodezilla", &[], &[])];
+        let slugs = |t: &str| detectar(t, &gente).into_iter().map(|a| a.slug).collect::<Vec<_>>();
+        assert!(slugs("Continua #super-pedro-e-a-revanche-do-bodezilla no @lugar:praia-do-pedro.").is_empty());
+        assert_eq!(slugs("O Pedro continua #a-revanche-do-bodezilla"), ["pedro"]);
+        assert_eq!(slugs("#a-revanche-do-bodezilla com @bode e o Pedro"), ["bode", "pedro"]);
         // O caminho inteiro também vale: conta o último trecho. Dois-pontos de pontuação não atrapalham.
         assert_eq!(lugares_citados("No @lugar:orla:passarela-do-caranguejo:caranguejo e no @lugar:orla: depois."), vec!["caranguejo", "orla"]);
         let todos = vec![p("pedro", "Pedro", &[], &[])];

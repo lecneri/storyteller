@@ -45,6 +45,10 @@
       <input type="hidden" name="estante" value="{{ e.slug }}">
       <label class="inteiro">Briefing <small class="suave">(o que acontece na história; só pode ficar vazio em “Criar manualmente”)</small>
         <textarea name="briefing" rows="3" placeholder="O que vai acontecer nesta história?"></textarea></label>
+      {% if let Some(u) = ultima %}
+      <label class="check inteiro" title="Atalho para citar a história no briefing com #{{ u.0 }}: a IA recebe o resumo dela e continua a partir dali">
+        <input type="checkbox" data-continua="{{ u.0 }}"> ↪️ Continua da última história <small class="suave">({{ u.1 }})</small></label>
+      {% endif %}
       <label>Narração
         <select name="narracao"><option value="por-personagem">Por personagem</option><option value="narrador">Só narrador</option></select>
       </label>

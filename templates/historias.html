@@ -9,6 +9,10 @@
       <label class="inteiro">Briefing <small class="suave">(o que acontece na história; só pode ficar vazio em “Criar manualmente” — cite personagens com @, ex.: @{% if let Some(p) = personagens.first() %}{{ p.0 }}{% else %}leo{% endif %}, ou pelo nome)</small>
         <textarea name="briefing" rows="4" placeholder="O Super Léo e o Tito precisam impedir o Zorgo gigante de roubar todos os brinquedos do parque..."></textarea>
       </label>
+      {% if let Some(u) = ultima %}
+      <label class="check inteiro" title="Atalho para citar a história no briefing com #{{ u.0 }}: a IA recebe o resumo dela e continua a partir dali">
+        <input type="checkbox" data-continua="{{ u.0 }}"> ↪️ Continua da última história <small class="suave">({{ u.1 }})</small></label>
+      {% endif %}
       <label>Narração
         <select name="narracao">
           <option value="por-personagem">Por personagem (várias vozes)</option>

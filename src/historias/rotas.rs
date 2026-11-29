@@ -49,6 +49,25 @@ struct PaginaHistorias {
     estantes: Vec<(String, String)>,
     /// Faixa da última história criada (o campo da nova história já vem com ela).
     ultima_faixa: String,
+    /// Última história criada: (slug, título), para a caixa "Continua da última história".
+    ultima: Option<(String, String)>,
+}
+
+/// Última história criada (já com páginas) da família ou, com `estante`, daquela estante: (slug, título).
+/// É a que a caixa "Continua da última história" cita com #slug no briefing.
+pub async fn ultima_historia(st: &AppState, familia: Uuid, estante: Option<Uuid>) -> Option<(String, String)> {
+    sqlx::query_as(
+        "SELECT h.slug, h.titulo FROM conteudo.historias h
+          WHERE h.familia_id = $1 AND jsonb_array_length(h.conteudo->'paginas') > 0
+            AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM conteudo.estante_historias eh WHERE eh.historia_id = h.id AND eh.estante_id = $2))
+          ORDER BY h.criado_em DESC LIMIT 1",
+    )
+    .bind(familia)
+    .bind(estante)
+    .fetch_optional(&st.db)
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Faixa da última história criada pela família (vazia se nenhuma).
@@ -93,9 +112,11 @@ pub async fn lista(State(st): State<AppState>, s: Sessao) -> Response {
     .fetch_all(&st.db)
     .await;
     let ultima_faixa = ultima_faixa(&st, s.familia_id).await;
+    let ultima = ultima_historia(&st, s.familia_id, None).await;
     match (itens, personagens, estantes) {
         (Ok(itens), Ok(p), Ok(estantes)) => render(PaginaHistorias {
             ultima_faixa,
+            ultima,
             s,
             itens,
             personagens: p.into_iter().map(|p| (p.slug, p.nome)).collect(),

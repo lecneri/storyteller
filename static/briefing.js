@@ -121,7 +121,8 @@
     function detectar() {
       if (simples) return;
       const texto = ta.value;
-      const t = '-' + norm(texto) + '-';
+      // Nomes no texto corrido: não conta o que está dentro de #historia ou @lugar:... (igual ao servidor).
+      const t = '-' + norm(texto.replace(/#[\w:-]+|@lugar:[\w:-]+/gi, ' ')) + '-';
       const achados = [];
       if (memoria) {
         if (/#estante(?![a-z0-9:-])/i.test(texto)) achados.push({ rot: '🧠 Estante atual', remover: () => { ta.value = ta.value.replace(/#estante(?![a-z0-9:-])\s?/gi, ''); detectar(); } });
@@ -178,5 +179,25 @@
         ...achados.map((a) => el('span', { class: 'chip' }, a.rot, el('button', { type: 'button', class: 'link', title: 'Tirar do briefing', onclick: a.remover }, '✕'))));
     }
     detectar();
+  }
+})();
+
+// Caixa "Continua da última história": atalho que põe (ou tira) o #slug dela no briefing.
+(function () {
+  for (const caixa of document.querySelectorAll('input[data-continua]')) {
+    const ta = caixa.form && caixa.form.querySelector('textarea[name="briefing"]');
+    if (!ta) continue;
+    const cita = '#' + caixa.dataset.continua;
+    const tem = () => new RegExp(cita + '(?![a-z0-9-])', 'i').test(ta.value);
+    caixa.addEventListener('change', () => {
+      if (caixa.checked && !tem()) ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, '') + ' ' : '') + cita + ' ';
+      if (!caixa.checked) ta.value = ta.value.replace(new RegExp('\\s?' + cita + '(?![a-z0-9-])', 'gi'), '');
+      // Atualiza as etiquetas "Vai para a IA".
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // Digitou ou tirou o # à mão (ou pelo ✕ da etiqueta): a caixa acompanha.
+    const acompanhar = () => setTimeout(() => { caixa.checked = tem(); });
+    ta.addEventListener('input', acompanhar);
+    caixa.form.addEventListener('click', (e) => { if (e.target !== caixa) acompanhar(); });
   }
 })();
