@@ -17,9 +17,16 @@
           {% for p in pais %}<option value="{{ p.0 }}"{% if p.2 %} selected{% endif %}>{{ p.1 }}</option>{% endfor %}
         </select></label>
       <label class="inteiro">Como é o lugar <small class="suave">(o que nunca muda; luz, hora e clima vêm da cena)</small>
-        <textarea name="descricao" rows="4">{{ l.descricao }}</textarea></label>
+        <textarea name="descricao" rows="4"{% if self.descrevendo_agora() %} placeholder="✨ A IA está descrevendo o lugar pelas fotos…"{% endif %}>{{ l.descricao }}</textarea></label>
+      {% if self.descrevendo_agora() %}<p class="na-fila inteiro" data-descrevendo>✨ Descrevendo pelas fotos… a página atualiza sozinha.</p>{% endif %}
+      {% if let Some(e) = self.erro_descricao() %}<p class="erro inteiro">A descrição pela IA não saiu: {{ e }}</p>{% endif %}
       <button type="submit">💾 Salvar</button>
     </form>
+    {% if !l.referencias.is_empty() && !self.descrevendo_agora() %}
+    <form method="post" action="/lugares/{{ l.slug }}/descrever" class="linha"
+      {% if !l.descricao.is_empty() %}data-confirmar="Trocar a descrição atual pela que a IA escrever olhando as fotos?" onsubmit="return confirm(this.dataset.confirmar)"{% endif %}>
+      <button type="submit" class="pequeno secundario">✨ Descrever pelas fotos</button></form>
+    {% endif %}
   </section>
   <section class="cartao largo">
     <h2>🖼️ Imagens de referência</h2>
@@ -81,4 +88,12 @@
   </section>
 </main>
 <script src="/fila-imagens.js?v={{ crate::web::versao() }}" defer></script>
+<script>
+// Enquanto a IA descreve: recarrega a página a cada 4 s, se a pessoa não começou a editar a ficha.
+if (document.querySelector('[data-descrevendo]')) {
+  let mexeu = false;
+  document.querySelectorAll('input, textarea, select').forEach((x) => x.addEventListener('input', () => { mexeu = true; }));
+  const t = setInterval(() => { if (mexeu) clearInterval(t); else location.reload(); }, 4000);
+}
+</script>
 {% endblock %}

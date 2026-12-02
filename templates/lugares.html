@@ -31,7 +31,7 @@
   <section class="cartao largo" id="novo">
     <h2>Novo lugar</h2>
     {% if let Some(e) = erro %}<p class="erro">{{ e }}</p>{% endif %}
-    <form method="post" action="/lugares" class="grade-form">
+    <form method="post" action="/lugares" class="grade-form" enctype="multipart/form-data" data-novo-lugar>
       <label>Nome <input name="nome" required placeholder="Castelo de areia"{% if !dentro.is_empty() %} autofocus{% endif %}></label>
       {% if !pais.is_empty() %}
       <label>Fica dentro de <small class="suave">(opcional)</small>
@@ -40,12 +40,27 @@
           {% for p in pais %}<option value="{{ p.0 }}"{% if p.0 == dentro %} selected{% endif %}>{{ p.1 }}</option>{% endfor %}
         </select></label>
       {% endif %}
-      <label class="inteiro">Como é o lugar <small class="suave">(o que nunca muda: formato, cores, objetos marcantes)</small>
+      <label class="inteiro">📷 Fotos ou imagens de referência <small class="suave">(opcional; podem ser fotos reais, a primeira é a principal)</small>
+        <input type="file" name="fotos" accept="image/png,image/jpeg,image/webp,image/gif" multiple></label>
+      <label class="inteiro">Como é o lugar <small class="suave">(o que nunca muda: formato, cores, objetos marcantes; opcional com foto)</small>
         <textarea name="descricao" rows="3" placeholder="Castelo de areia na praia, com 3 torres redondas, bandeira azul no alto e um fosso com conchinhas em volta."></textarea></label>
+      <label class="check inteiro" data-so-com-foto hidden><input type="checkbox" name="descrever" value="1" checked> ✨ Descrever pelas fotos com IA <small class="suave">(se “Como é o lugar” ficar vazio; as fotos vão para a IA de texto da família)</small></label>
       <label class="check inteiro"><input type="checkbox" name="gerar" value="1" checked> ✨ Já pedir o desenho com IA (se houver IA de imagem)</label>
       <button type="submit">➕ Criar lugar</button>
     </form>
   </section>
 </main>
 <script src="/busca.js?v={{ crate::web::versao() }}" defer></script>
+<script>
+// Novo lugar: com foto, aparece "Descrever pelas fotos" e o desenho com IA fica desmarcado (a foto já é a referência).
+document.querySelectorAll('form[data-novo-lugar]').forEach((f) => {
+  const fotos = f.querySelector('input[name=fotos]'), descrever = f.querySelector('[data-so-com-foto]'), gerar = f.querySelector('input[name=gerar]');
+  fotos.addEventListener('change', () => {
+    const tem = fotos.files.length > 0;
+    descrever.hidden = !tem;
+    gerar.checked = !tem;
+  });
+  f.addEventListener('submit', () => { const b = f.querySelector('button[type=submit]'); b.disabled = true; b.textContent = '⏳ Criando…'; });
+});
+</script>
 {% endblock %}

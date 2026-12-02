@@ -66,6 +66,7 @@ async fn executar(st: &AppState, job: Job) {
         "gerar_historia" => crate::historias::executar_geracao(st, &job.payload).await.map(|_| None),
         "editar_historia" => crate::historias::executar_ajuda(st, &job.payload).await.map(Some),
         "gerar_narracao" => crate::narracao::executar_narracao(st, &job.payload).await.map(|_| None),
+        "descrever_lugar" => crate::lugares::executar_descricao(st, &job.payload).await.map(|_| None),
         "narrar_publico" => crate::narracao::executar_narracao_publica(st, &job.payload).await.map(|_| None),
         outro => Err(anyhow::anyhow!("tipo de job desconhecido: {outro}")),
     };

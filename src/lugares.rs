@@ -187,6 +187,8 @@ struct PaginaLugar {
     pais: Vec<(String, String, bool)>,
     /// Sem foto própria: de quem vem a foto usada nas páginas.
     foto_de: Option<String>,
+    /// Descrição pela IA: "pendente"/"rodando" ou "erro: …".
+    descrevendo: Option<String>,
     imagem_api: bool,
     fila: Vec<fila_imagens::Situacao>,
     erro: Option<String>,
@@ -195,6 +197,12 @@ struct PaginaLugar {
 impl PaginaLugar {
     fn prompt(&self) -> String {
         prompt_lugar(&self.l.nome, &self.l.descricao, !self.l.referencias.is_empty())
+    }
+    fn descrevendo_agora(&self) -> bool {
+        self.descrevendo.as_deref().is_some_and(|d| !d.starts_with("erro"))
+    }
+    fn erro_descricao(&self) -> Option<&str> {
+        self.descrevendo.as_deref().and_then(|d| d.strip_prefix("erro: "))
     }
     fn cabe_ponto(&self) -> bool {
         self.caminho.len() + 1 < NIVEIS
@@ -246,7 +254,8 @@ async fn detalhe_com(st: &AppState, s: Sessao, slug: &str, erro: Option<String>)
         .collect();
     let imagem_api = crate::imagem::disponivel(st, s.familia_id).await;
     let fila = fila_imagens::do_lugar(st, s.familia_id, l.id).await;
-    render(PaginaLugar { s, l, caminho, pontos, pais, foto_de, imagem_api, fila, erro })
+    let descrevendo = situacao_descricao(st, l.id).await;
+    render(PaginaLugar { s, l, caminho, pontos, pais, foto_de, descrevendo, imagem_api, fila, erro })
 }
 
 /// GET /lugares/{slug}
@@ -287,45 +296,154 @@ async fn inserir(st: &AppState, familia: Uuid, nome: &str, descricao: &str, pai:
     Ok(slug)
 }
 
-#[derive(Deserialize)]
-pub struct FormNovo {
-    nome: String,
-    #[serde(default)]
-    descricao: String,
-    /// "1": já pede o desenho à fila de imagens.
-    #[serde(default)]
-    gerar: Option<String>,
-    /// Slug do lugar em que este fica ("" = lugar de topo).
-    #[serde(default)]
-    dentro: String,
-}
-
-/// POST /lugares
-pub async fn criar(State(st): State<AppState>, s: Sessao, Form(f): Form<FormNovo>) -> Response {
-    let nome = f.nome.trim();
+/// POST /lugares (multipart): nome, descrição, onde fica e, se quiser, as fotos de referência.
+/// Com foto e sem descrição, a IA descreve o lugar pelas fotos em segundo plano ("descrever").
+pub async fn criar(State(st): State<AppState>, s: Sessao, mp: Multipart) -> Response {
+    let (campos, arquivos) = match crate::personagens::ler_multipart(mp).await {
+        Ok(x) => x,
+        Err(msg) => return lista_com(&st, s, String::new(), Some(msg)).await,
+    };
+    let campo = |k: &str| campos.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
+    let (nome, descricao, dentro) = (campo("nome"), campo("descricao"), campo("dentro"));
     if nome.is_empty() {
-        return lista_com(&st, s, f.dentro, Some("Dê um nome para o lugar.".into())).await;
+        return lista_com(&st, s, dentro, Some("Dê um nome para o lugar.".into())).await;
     }
-    let pai = if f.dentro.is_empty() {
+    if arquivos.iter().any(|b| midia::tipo_imagem(b).is_none()) {
+        return lista_com(&st, s, dentro, Some("Só imagens PNG, JPG, WebP ou GIF.".into())).await;
+    }
+    let pai = if dentro.is_empty() {
         None
     } else {
         let todos = da_familia(&st, s.familia_id).await;
-        match todos.iter().find(|x| x.slug == f.dentro) {
+        match todos.iter().find(|x| x.slug == dentro) {
             Some(p) if ancestrais(&todos, p).len() + 1 < NIVEIS => Some(p.id),
             Some(_) => return lista_com(&st, s, String::new(), Some("São no máximo 3 níveis (ex.: Orla › Passarela › Caranguejo).".into())).await,
             None => None,
         }
     };
-    let slug = match inserir(&st, s.familia_id, nome, f.descricao.trim(), pai).await {
+    let slug = match inserir(&st, s.familia_id, &nome, &descricao, pai).await {
         Ok(sl) => sl,
         Err(e) => return erro_interno(e),
     };
-    if f.gerar.is_some() && crate::imagem::disponivel(&st, s.familia_id).await {
+    let Some(l) = buscar(&st, s.familia_id, &slug).await else { return Redirect::to("/lugares").into_response() };
+    if let Err(msg) = guardar_fotos(&st, &s, &l, &arquivos).await {
+        return detalhe_com(&st, s, &slug, Some(format!("O lugar foi criado, mas as fotos não: {msg}"))).await;
+    }
+    if !arquivos.is_empty() && descricao.is_empty() && campos.contains_key("descrever") {
+        if let Err(e) = crate::jobs::enfileirar(&st, "descrever_lugar", s.familia_id, json!({ "lugar_id": l.id })).await {
+            tracing::warn!("não pedi a descrição do lugar: {e:#}");
+        }
+    }
+    if campos.contains_key("gerar") && crate::imagem::disponivel(&st, s.familia_id).await {
         if let Err(msg) = pedir_desenho(&st, &s, &slug).await {
             return detalhe_com(&st, s, &slug, Some(format!("O lugar foi criado, mas o desenho não entrou na fila: {msg}"))).await;
         }
     }
     Redirect::to(&format!("/lugares/{slug}")).into_response()
+}
+
+/// Guarda as fotos como imagens de referência do lugar (no fim da lista).
+async fn guardar_fotos(st: &AppState, s: &Sessao, l: &Lugar, arquivos: &[Vec<u8>]) -> Result<(), String> {
+    let pasta = format!("familias/{}/lugares/{}", s.familia_slug, l.slug);
+    let mut ids = Vec::new();
+    for bytes in arquivos {
+        let (mime, ext) = midia::tipo_imagem(bytes).ok_or("Só imagens PNG, JPG, WebP ou GIF.")?;
+        let id = midia::salvar(st, s.familia_id, &pasta, bytes, mime, ext).await.map_err(|e| {
+            tracing::error!("foto do lugar: {e:#}");
+            "Não consegui salvar a imagem.".to_string()
+        })?;
+        ids.push(id);
+    }
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("UPDATE conteudo.lugares SET referencias = referencias || $2, atualizado_em = now() WHERE id = $1")
+        .bind(l.id)
+        .bind(&ids)
+        .execute(&st.db)
+        .await
+        .map(|_| ())
+        .map_err(|e| {
+            tracing::error!("fotos na ficha do lugar: {e:#}");
+            "Não consegui guardar as imagens no lugar.".to_string()
+        })
+}
+
+/// Pedido de descrição do lugar à IA de texto, a partir das fotos (até 3).
+pub fn pedido_descricao(nome: &str, fica_em: &str, imagens: Vec<(String, Vec<u8>)>) -> crate::ia::PedidoTexto {
+    crate::ia::PedidoTexto {
+        sistema: "Você descreve cenários para ilustradores de livros infantis, em português do Brasil. Responda só com o JSON pedido.".into(),
+        imagens,
+        prompt: format!(
+            "As imagens anexadas mostram o lugar \"{nome}\"{}.\n\
+             Escreva em 2 a 4 frases curtas como o lugar é e que NUNCA muda: formato, construções, chão, plantas, \
+             objetos marcantes e cores principais, para um ilustrador desenhar sempre igual.\n\
+             NÃO descreva pessoas, animais, carros, placas, textos, logotipos, a luz, a hora do dia, o clima nem o céu. \
+             Não diga que são fotos.",
+            if fica_em.is_empty() { String::new() } else { format!(" (fica em {fica_em})") }
+        ),
+        schema: json!({
+            "type": "object", "additionalProperties": false, "required": ["descricao"],
+            "properties": { "descricao": { "type": "string" } }
+        }),
+    }
+}
+
+/// Job "descrever_lugar": a IA olha as fotos do lugar e escreve a descrição.
+/// payload: { lugar_id, substituir } — sem `substituir`, só preenche se a descrição ainda estiver vazia.
+pub async fn executar_descricao(st: &AppState, payload: &Value) -> anyhow::Result<()> {
+    let id: Uuid = serde_json::from_value(payload["lugar_id"].clone())?;
+    let familia: Uuid = sqlx::query_scalar("SELECT familia_id FROM conteudo.lugares WHERE id = $1").bind(id).fetch_one(&st.db).await?;
+    let todos = da_familia(st, familia).await;
+    let l = todos.iter().find(|x| x.id == id).ok_or_else(|| anyhow::anyhow!("lugar não encontrado"))?;
+    let refs = crate::imagem::carregar_refs(st, familia, &l.referencias.iter().take(3).copied().collect::<Vec<_>>()).await;
+    let imagens: Vec<(String, Vec<u8>)> = refs.iter().filter_map(|r| midia::foto_para_ia(&r.bytes)).collect();
+    if imagens.is_empty() {
+        anyhow::bail!("não consegui abrir as fotos do lugar (use PNG, JPG ou WebP)");
+    }
+    let v = crate::ia::gerar_texto(st, familia, &pedido_descricao(&l.nome, &fica_em(&todos, l), imagens)).await?;
+    let descricao = v["descricao"].as_str().unwrap_or_default().trim();
+    if descricao.is_empty() {
+        anyhow::bail!("a IA não devolveu a descrição");
+    }
+    let substituir = payload["substituir"].as_bool() == Some(true);
+    sqlx::query("UPDATE conteudo.lugares SET descricao = $2, atualizado_em = now() WHERE id = $1 AND ($3 OR descricao = '')")
+        .bind(id)
+        .bind(descricao)
+        .bind(substituir)
+        .execute(&st.db)
+        .await?;
+    Ok(())
+}
+
+/// Situação da descrição pela IA: Some("pendente"/"rodando") enquanto está na fila; Some("erro: …") se falhou há pouco.
+async fn situacao_descricao(st: &AppState, lugar: Uuid) -> Option<String> {
+    let linha: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT estado, erro FROM jobs.fila WHERE tipo = 'descrever_lugar' AND payload->>'lugar_id' = $1
+            AND (estado IN ('pendente', 'rodando') OR (estado = 'erro' AND atualizado_em > now() - interval '15 minutes'))
+          ORDER BY id DESC LIMIT 1",
+    )
+    .bind(lugar.to_string())
+    .fetch_optional(&st.db)
+    .await
+    .ok()
+    .flatten();
+    linha.map(|(estado, erro)| if estado == "erro" { format!("erro: {}", erro.unwrap_or_default()) } else { estado })
+}
+
+/// POST /lugares/{slug}/descrever: a IA descreve o lugar pelas fotos (substitui a descrição atual).
+pub async fn descrever(State(st): State<AppState>, s: Sessao, Path(slug): Path<String>) -> Response {
+    let Some(l) = buscar(&st, s.familia_id, &slug).await else { return Redirect::to("/lugares").into_response() };
+    if l.referencias.is_empty() {
+        return detalhe_com(&st, s, &slug, Some("Envie uma foto do lugar primeiro.".into())).await;
+    }
+    if situacao_descricao(&st, l.id).await.is_some_and(|x| !x.starts_with("erro")) {
+        return Redirect::to(&format!("/lugares/{slug}")).into_response();
+    }
+    match crate::jobs::enfileirar(&st, "descrever_lugar", s.familia_id, json!({ "lugar_id": l.id, "substituir": true })).await {
+        Ok(_) => Redirect::to(&format!("/lugares/{slug}")).into_response(),
+        Err(e) => erro_interno(e),
+    }
 }
 
 #[derive(Deserialize)]
@@ -458,23 +576,10 @@ pub async fn enviar_refs(State(st): State<AppState>, s: Sessao, Path(slug): Path
         Ok(x) => x,
         Err(msg) => return detalhe_com(&st, s, &slug, Some(msg)).await,
     };
-    let pasta = format!("familias/{}/lugares/{}", s.familia_slug, l.slug);
-    let mut ids = Vec::new();
-    for bytes in &arquivos {
-        let Some((mime, ext)) = midia::tipo_imagem(bytes) else {
-            return detalhe_com(&st, s, &slug, Some("Só imagens PNG, JPG, WebP ou GIF.".into())).await;
-        };
-        match midia::salvar(&st, s.familia_id, &pasta, bytes, mime, ext).await {
-            Ok(id) => ids.push(id),
-            Err(e) => return erro_interno(e),
-        }
+    match guardar_fotos(&st, &s, &l, &arquivos).await {
+        Ok(()) => Redirect::to(&format!("/lugares/{slug}")).into_response(),
+        Err(msg) => detalhe_com(&st, s, &slug, Some(msg)).await,
     }
-    let _ = sqlx::query("UPDATE conteudo.lugares SET referencias = referencias || $2, atualizado_em = now() WHERE id = $1")
-        .bind(l.id)
-        .bind(&ids)
-        .execute(&st.db)
-        .await;
-    Redirect::to(&format!("/lugares/{slug}")).into_response()
 }
 
 /// POST /lugares/{slug}/tirar-ref/{ref}
@@ -612,6 +717,15 @@ mod testes {
         let v = para_ia(&t, &["orla".into(), "caranguejo".into()]);
         assert_eq!(v.iter().map(|x| x["slug"].as_str().unwrap()).collect::<Vec<_>>(), ["caranguejo", "orla", "arcos", "passarela"]);
         assert!(v[1].get("fica_em").is_none());
+    }
+
+    #[test]
+    fn descricao_pelas_fotos_sem_gente_nem_luz() {
+        let p = pedido_descricao("Passarela", "Orla de Aracaju", vec![("image/png".into(), vec![1])]);
+        assert!(p.prompt.contains("\"Passarela\" (fica em Orla de Aracaju)"));
+        assert!(p.prompt.contains("NÃO descreva pessoas"));
+        assert_eq!(p.imagens.len(), 1);
+        assert!(!pedido_descricao("Praça", "", Vec::new()).prompt.contains("fica em"));
     }
 
     #[test]

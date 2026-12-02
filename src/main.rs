@@ -115,6 +115,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/lugares/{slug}/tirar-ref/{ref_id}", post(lugares::tirar_ref))
         .route("/lugares/{slug}/principal/{ref_id}", post(lugares::tornar_principal))
         .route("/lugares/{slug}/gerar", post(lugares::gerar))
+        .route("/lugares/{slug}/descrever", post(lugares::descrever))
         .route("/personagens", get(personagens::lista).post(personagens::criar))
         .route("/personagens/ia", post(personagens::criar_com_ia))
         .route("/personagens/grupos", post(personagens::grupos::salvar))
