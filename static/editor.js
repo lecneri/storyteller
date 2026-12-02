@@ -27,7 +27,7 @@
   const cor = (n) => 'cor-' + (n % NCORES);
 
   const ajustar = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
-  document.addEventListener('input', (e) => { if (e.target.matches('#editor textarea:not(.prompt):not(.fixa):not(.recolhe)')) ajustar(e.target); });
+  document.addEventListener('input', (e) => { if (e.target.matches('#editor textarea:not(.prompt):not(.fixa):not(.recolhe):not(.sec-desc)')) ajustar(e.target); });
   // Conta as alterações: um salvar só marca "Salvo" se nada mudou enquanto ele estava no ar.
   let alteracoes = 0;
   const mudou = () => { sujo = true; alteracoes++; status.textContent = 'Alterações não salvas'; };
@@ -961,14 +961,13 @@
       el('summary', {}, '📍 Lugares só desta história (' + lista.length + ')'),
       el('p', { class: 'suave' }, 'A descrição vai igual no prompt de imagem de todas as páginas que se passam ali. ' +
         'Para usar em outras histórias, salve como lugar da família (aparece em Lugares, com imagem).'),
-      lista.map((x, i) => el('div', { class: 'sec-item' },
+      // Duas colunas: à esquerda nome e ações, à direita a descrição na mesma altura.
+      lista.map((x, i) => el('div', { class: 'sec-item' }, el('div', { class: 'sec-campos' },
         el('input', { value: x.nome, placeholder: 'Nome (ex.: Caverna do Zorgo)', onchange: (e) => {
           const antigo = x.nome; x.nome = e.target.value.trim() || antigo;
           estado.paginas.forEach((p) => { if (p.lugar === antigo) p.lugar = x.nome; });
           mudou(); desenhar();
         } }),
-        (() => { const t = el('textarea', { rows: 2, placeholder: 'Como é o lugar: formato, cores, objetos marcantes…',
-          oninput: (e) => { x.descricao = e.target.value; mudou(); } }); t.value = x.descricao || ''; return t; })(),
         el('div', { class: 'linha' },
           el('button', { type: 'button', class: 'pequeno', onclick: async (e) => {
             const b = e.currentTarget; b.disabled = true; b.textContent = '⏳ Salvando…';
@@ -989,7 +988,9 @@
             lista.splice(i, 1);
             estado.paginas.forEach((p) => { if (p.lugar === x.nome) p.lugar = ''; });
             mudou(); desenhar();
-          } }, 'remover')))),
+          } }, 'remover'))),
+        (() => { const t = el('textarea', { rows: 4, class: 'sec-desc', placeholder: 'Como é o lugar: formato, cores, objetos marcantes…',
+          oninput: (e) => { x.descricao = e.target.value; mudou(); } }); t.value = x.descricao || ''; return t; })())),
       el('button', { type: 'button', class: 'pequeno secundario', onclick: () => {
         lista.push({ nome: 'Novo lugar ' + (lista.length + 1), descricao: '' }); mudou(); desenhar();
       } }, '＋ Adicionar'));
@@ -1000,14 +1001,13 @@
     return el('details', { class: 'memoria', open: lista.some((x) => !x.descricao) },
       el('summary', {}, '🎭 Personagens só desta história (' + lista.length + ')'),
       el('p', { class: 'suave' }, 'A descrição vai igual no prompt de imagem de todas as páginas em que eles aparecem.'),
-      lista.map((x, i) => el('div', { class: 'sec-item' },
+      // Duas colunas: à esquerda nome, tipo, "É o personagem…" e salvar; à direita a descrição na mesma altura.
+      lista.map((x, i) => el('div', { class: 'sec-item' }, el('div', { class: 'sec-campos' },
         el('input', { value: x.nome, placeholder: 'Nome (ex.: Pirata Caveira)', onchange: (e) => {
           const antigo = x.nome; x.nome = e.target.value.trim() || antigo;
           L.renomearSecundario(estado.paginas, antigo, x.nome);
           mudou(); desenhar();
         } }),
-        (() => { const t = el('textarea', { rows: 2, placeholder: 'Aparência: corpo, rosto, roupa, cores, acessórios…',
-          oninput: (e) => { x.descricao = e.target.value; mudou(); } }); t.value = x.descricao || ''; return t; })(),
         salvarComoPersonagem(x),
         associarAPersonagem(x),
         el('button', { type: 'button', class: 'link perigo', onclick: () => {
@@ -1015,7 +1015,9 @@
           lista.splice(i, 1);
           estado.paginas.forEach((p) => { p.secundarios = (p.secundarios || []).filter((n) => n !== x.nome); });
           mudou(); desenhar();
-        } }, 'remover'))),
+        } }, 'remover')),
+        (() => { const t = el('textarea', { rows: 4, class: 'sec-desc', placeholder: 'Aparência: corpo, rosto, roupa, cores, acessórios…',
+          oninput: (e) => { x.descricao = e.target.value; mudou(); } }); t.value = x.descricao || ''; return t; })())),
       el('button', { type: 'button', class: 'pequeno secundario', onclick: () => {
         lista.push({ nome: 'Novo personagem ' + (lista.length + 1), descricao: '' }); mudou(); desenhar();
       } }, '＋ Adicionar'));
@@ -1527,7 +1529,7 @@
             b.classList.toggle('aberta', barraAberta); e.currentTarget.setAttribute('aria-expanded', String(barraAberta)); } }, '⋯ Mais'),
         status, el('button', { type: 'button', onclick: salvar }, '💾 Salvar')),
     ].flat(Infinity).filter(Boolean));
-    raiz.querySelectorAll('textarea:not(.prompt):not(.fixa):not(.recolhe)').forEach(ajustar);
+    raiz.querySelectorAll('textarea:not(.prompt):not(.fixa):not(.recolhe):not(.sec-desc)').forEach(ajustar);
     manterAncora(ancora, rolagem);
     observarPaginas();
   }
