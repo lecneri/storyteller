@@ -75,6 +75,13 @@ code { background:var(--fundo); padding:1px 6px; border-radius:6px; }
 .barra-salvar { position:sticky; bottom:0; background:var(--cartao); border-top:1px solid var(--borda); padding:10px 16px; display:flex; gap:12px; align-items:center; justify-content:flex-end; margin:0 -16px; }
 .barra-salvar .barra-mais { display:contents; }
 .barra-salvar a, .barra-salvar button { white-space:nowrap; flex-shrink:0; }
+/* Computador: quando não cabe tudo numa linha, quebra em duas (antes vazava para a esquerda e os textos
+   quebravam palavra por palavra). Os textos de situação ficam numa linha só. */
+@media (min-width:641px) {
+  .barra-salvar { flex-wrap:wrap; row-gap:8px; }
+  .barra-salvar .suave, .barra-salvar small, .barra-salvar label { white-space:nowrap; }
+  .barra-salvar > .suave, .barra-salvar .barra-mais > .suave { font-size:.9em; }
+}
 .so-celular { display:none; }
 @media (max-width:640px) {
   .barra-salvar { margin:0 -12px; padding:8px 12px calc(8px + env(safe-area-inset-bottom)); gap:8px; flex-wrap:wrap; }
