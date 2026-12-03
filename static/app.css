@@ -374,3 +374,5 @@ a.linha-familia:hover { border-color:var(--cor); }
 .linha-lugar.nivel-1 { margin-left:28px; }
 .linha-lugar.nivel-2 { margin-left:56px; }
 .mini-cenario { width:72px; height:96px; object-fit:cover; border-radius:8px; flex-shrink:0; }
+.conhecido { align-items:center; gap:8px; margin:6px 0; }
+.conhecido .chip-img { width:32px; height:32px; }

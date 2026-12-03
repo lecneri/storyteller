@@ -1009,6 +1009,47 @@
       } }, '＋ Adicionar'));
   }
 
+  // Personagens conhecidos (da família) nesta história: trocar a variante troca em todas as páginas em que ele aparece.
+  let conhecidosAberto = false;
+  function conhecidosUI() {
+    const usados = [];
+    for (const pg of estado.paginas) for (const n of pg.personagens || []) {
+      const p = personagem(n.slug);
+      if (!p) continue;
+      let u = usados.find((x) => x.p === p);
+      if (!u) usados.push(u = { p, cenas: [] });
+      u.cenas.push(n);
+    }
+    if (!usados.length) return null;
+    const nomeVar = (p, slug) => ((p.variantes || []).find((v) => v.slug === slug) || {}).nome || slug;
+    const det = el('details', { class: 'memoria', open: conhecidosAberto },
+      el('summary', {}, '👥 Personagens conhecidos (' + usados.length + ')'),
+      el('p', { class: 'suave' }, 'A variante escolhida aqui vale em todas as páginas em que o personagem aparece. Uma página específica dá para ajustar na lateral dela.'),
+      usados.map(({ p, cenas }) => {
+        const vs = (p.variantes || []).filter((v) => !v.arquivada);
+        // Sem variante na página vale a atual do personagem.
+        const conta = new Map();
+        for (const n of cenas) { const v = n.variante || p.variante_atual || ''; conta.set(v, (conta.get(v) || 0) + 1); }
+        const varias = conta.size > 1;
+        const unica = varias ? '' : [...conta.keys()][0];
+        const src = miniatura(p.slug, varias ? null : unica);
+        const sel = vs.length ? el('select', { title: 'Variante em todas as páginas', onchange: (e) => {
+            if (!e.target.value) return;
+            cenas.forEach((n) => { n.variante = e.target.value; });
+            mudou(); desenhar();
+            aviso(p.nome + ': ' + nomeVar(p, e.target.value) + ' em ' + cenas.length + ' página(s) ✓', 3000);
+          } },
+          varias ? el('option', { value: '', selected: true }, 'várias (' + [...conta].map(([v, q]) => nomeVar(p, v) + ' ' + q).join(', ') + ')') : null,
+          vs.concat(unica && !vs.some((v) => v.slug === unica) ? (p.variantes || []).filter((v) => v.slug === unica) : [])
+            .map((v) => el('option', { value: v.slug, selected: !varias && v.slug === unica }, v.nome + (v.arquivada ? ' (arquivada)' : '')))) : null;
+        return el('div', { class: 'linha conhecido' },
+          src ? el('img', { src, alt: '', class: 'chip-img' }) : null,
+          el('strong', {}, p.nome), el('small', { class: 'suave' }, cenas.length + ' página' + (cenas.length === 1 ? '' : 's')), sel);
+      }));
+    det.addEventListener('toggle', () => { conhecidosAberto = det.open; });
+    return det;
+  }
+
   function secundariosUI() {
     const lista = estado.secundarios;
     return el('details', { class: 'memoria', open: lista.some((x) => !x.descricao) },
@@ -1517,7 +1558,7 @@
       (dados.continua || []).length ? el('p', { class: 'suave' }, '📚 Continua de: ',
         dados.continua.map((c, i) => [i ? ', ' : '', el('a', { href: '/historias/' + c.id }, c.titulo)])) : null,
       // Painéis lado a lado (fechados viram "botões"); o aberto ocupa a linha inteira.
-      el('div', { class: 'paineis' }, [capaUI(), musicaUI(), referenciaUI(), memoriaUI(), ajudaUI(), secundariosUI(), cenariosUI(), lugaresUI()].filter(Boolean)),
+      el('div', { class: 'paineis' }, [capaUI(), musicaUI(), referenciaUI(), memoriaUI(), ajudaUI(), conhecidosUI(), secundariosUI(), cenariosUI(), lugaresUI()].filter(Boolean)),
       modo === 'carrossel' && estado.paginas.length
         ? (atual = Math.min(atual, estado.paginas.length - 1),
            [navCarrossel(), inserirPaginaUI(atual), paginaUI(estado.paginas[atual], atual), inserirPaginaUI(atual + 1), navCarrossel()])
