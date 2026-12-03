@@ -396,10 +396,17 @@
       acompanharImagens();
     };
     avisoPago.replaceChildren(
-      el('div', {}, '💳 ' + esperando.length + ' imagem(ns) esperando: as assinaturas falharam' + (motivo ? ' (' + motivo + ')' : '') + '. Usar a API paga?'),
+      el('div', { title: motivo }, '💳 ' + esperando.length + ' imagem(ns) esperando: as assinaturas falharam. Usar a API paga?'),
+      motivo ? el('small', { class: 'suave motivo-pago' }, motivo) : null,
       el('div', { class: 'linha' },
         el('button', { type: 'button', onclick: (e) => decidir('pagar', e.currentTarget) }, '💳 Usar API paga'),
         el('button', { type: 'button', class: 'secundario', onclick: (e) => decidir('manual', e.currentTarget) }, '✍️ Fazer manual')));
+  }
+  // Botão da página com a imagem esperando a decisão: leva à escolha (fixa na barra de baixo).
+  const esperandoDecisao = (it) => !!it && it.estado === 'aguardando';
+  function mostrarEscolhaPaga() {
+    avisoPago.classList.remove('piscar'); void avisoPago.offsetWidth; avisoPago.classList.add('piscar');
+    const b = avisoPago.querySelector('button'); if (b) b.focus();
   }
   const itemDaPagina = (pag) => pag.chave ? filaImg.itens.find((i) => ativo(i) && i.alvo === 'pagina' && i.chave === pag.chave) : null;
   const itemDaCapa = () => filaImg.itens.find((i) => ativo(i) && i.alvo === 'capa');
@@ -498,7 +505,7 @@
     raiz.querySelectorAll('[data-img-chave]').forEach((b) => {
       const pag = estado.paginas.find((p) => p.chave && p.chave === b.dataset.imgChave);
       const it = pag && itemDaPagina(pag);
-      b.disabled = !!it;
+      b.disabled = !!it && !esperandoDecisao(it);
       b.textContent = it ? it.rotulo : '✨ Gerar imagem com IA';
     });
     const bc = raiz.querySelector('[data-img-capa]');
@@ -658,7 +665,8 @@
         el('a', { href: 'https://labs.google/fx/tools/flow', target: '_blank', rel: 'noopener' }, 'Abrir Flow ↗')),
       previaMidia(pag),
       dados.imagem_api ? (() => { const it = itemDaPagina(pag);
-        return el('button', { type: 'button', 'data-img-chave': pag.chave || '', disabled: !!it, onclick: (e) => gerarPelaApi(pag, e.currentTarget) },
+        return el('button', { type: 'button', 'data-img-chave': pag.chave || '', disabled: !!it && !esperandoDecisao(it),
+          onclick: (e) => esperandoDecisao(itemDaPagina(pag)) ? mostrarEscolhaPaga() : gerarPelaApi(pag, e.currentTarget) },
           it ? it.rotulo : '✨ Gerar imagem com IA'); })() : null,
       areaEnvio(pag),
       pag.midia && pag.midia.tipo.startsWith('image/') ? el('div', { class: 'linha-kit' },
@@ -1563,8 +1571,9 @@
         ? (atual = Math.min(atual, estado.paginas.length - 1),
            [navCarrossel(), inserirPaginaUI(atual), paginaUI(estado.paginas[atual], atual), inserirPaginaUI(atual + 1), navCarrossel()])
         : [estado.paginas.length > 1 ? navCarrossel() : null, inserirPaginaUI(0), estado.paginas.map((p, n) => [paginaUI(p, n), inserirPaginaUI(n + 1)])],
-      avisoPago,
       el('div', { class: 'barra-salvar' + (barraAberta ? ' aberta' : '') },
+        // Imagem esperando "usar a API paga?": a escolha fica fixa aqui, sempre à vista.
+        avisoPago,
         // No celular, as ações menos usadas ficam em "⋯ Mais" (abre para cima); Salvar fica sempre à vista.
         el('div', { class: 'barra-mais' },
         el('a', { href: '/ler/' + dados.id, target: '_blank', rel: 'noopener' }, '📖 Abrir no player'),

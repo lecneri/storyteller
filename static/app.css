@@ -376,3 +376,10 @@ a.linha-familia:hover { border-color:var(--cor); }
 .mini-cenario { width:72px; height:96px; object-fit:cover; border-radius:8px; flex-shrink:0; }
 .conhecido { align-items:center; gap:8px; margin:6px 0; }
 .conhecido .chip-img { width:32px; height:32px; }
+.barra-salvar > .aviso-pago { flex-basis:100%; min-width:0; max-width:100%; box-sizing:border-box; order:-1; white-space:normal; font-size:.95em; }
+.barra-salvar > .aviso-pago[hidden] { display:none; }
+.aviso-pago .linha { margin-top:6px; }
+.aviso-pago .motivo-pago { display:block; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.aviso-pago.piscar { animation:piscar-aviso .4s ease 3; }
+@keyframes piscar-aviso { 50% { background:rgba(224,160,32,.45); } }
+.aviso-pago .linha button { white-space:normal; }
