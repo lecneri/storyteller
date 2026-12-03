@@ -256,6 +256,62 @@ pub fn bloco_gravar(gravar: &str) -> String {
     format!("\nGRAVAR NA MEMÓRIA (liste em \"memoria\", uma marcação curta por item, só o que aparece nesta história): {g}\n")
 }
 
+/// Personagens de uma história continuada (#historia): os da família que estavam nela (com a variante usada)
+/// e os secundários dela (nome, aparência e tipo), para a nova história seguir com eles.
+pub fn herdar_personagens(conteudo: &Value, todos: &[PersonagemIA]) -> (Vec<NaCena>, Vec<Secundario>) {
+    let mut da_familia: Vec<NaCena> = Vec::new();
+    let mut somar = |slug: &str, variante: Option<&str>| {
+        if !todos.iter().any(|t| t.slug == slug) {
+            return;
+        }
+        let variante = variante.map(str::trim).filter(|v| !v.is_empty()).map(String::from);
+        match da_familia.iter_mut().find(|c| c.slug == slug) {
+            Some(c) if c.variante.is_none() => c.variante = variante,
+            Some(_) => {}
+            None => da_familia.push(NaCena { slug: slug.into(), variante, voz: None, misto: false, tambem: Vec::new() }),
+        }
+    };
+    for pg in conteudo["paginas"].as_array().into_iter().flatten() {
+        for n in pg["personagens"].as_array().into_iter().flatten() {
+            somar(n["slug"].as_str().unwrap_or_default(), n["variante"].as_str());
+        }
+        for b in pg["blocos"].as_array().into_iter().flatten() {
+            somar(b["quem"].as_str().unwrap_or_default(), None);
+        }
+    }
+    let mut secundarios: Vec<Secundario> = serde_json::from_value(conteudo["secundarios"].clone()).unwrap_or_default();
+    normalizar_secundarios(&mut secundarios);
+    (da_familia, secundarios)
+}
+
+/// Secundários que vêm da história continuada: a IA reaproveita com o mesmo nome e aparência.
+pub fn bloco_herdados(herdados: &[Secundario]) -> String {
+    if herdados.is_empty() {
+        return String::new();
+    }
+    let lista: Vec<String> = herdados.iter().map(|s| format!("- {}: {}", s.nome, s.descricao)).collect();
+    format!(
+        "\n\nSECUNDÁRIOS DA HISTÓRIA ANTERIOR (esta história continua aquela): se aparecerem, use EXATAMENTE o mesmo nome e a mesma \
+         aparência em \"secundarios\".\n{}",
+        lista.join("\n")
+    )
+}
+
+/// Põe na história nova os secundários da continuada: o mesmo nome fica com a aparência de antes; os que não vieram entram na lista.
+pub fn juntar_herdados(c: &mut Conteudo, herdados: &[Secundario]) {
+    for h in herdados {
+        match c.secundarios.iter_mut().find(|s| s.nome.to_lowercase() == h.nome.to_lowercase()) {
+            Some(s) => {
+                s.descricao = h.descricao.clone();
+                if s.tipo.is_empty() {
+                    s.tipo = h.tipo.clone();
+                }
+            }
+            None => c.secundarios.push(h.clone()),
+        }
+    }
+}
+
 pub fn bloco_lugares(da_familia: &[Value]) -> String {
     let lista = if da_familia.is_empty() {
         String::new()
@@ -398,6 +454,36 @@ fn juntar_em_narrador(blocos: &[Bloco]) -> Bloco {
 mod testes {
     use super::*;
     use crate::historias::deteccao::personagem_teste as p;
+
+    #[test]
+    fn continuar_historia_traz_os_personagens() {
+        let todos = vec![p("pedro", "Pedro", &[], &["normal", "ranger"]), p("ana", "Ana", &[], &[])];
+        let antiga = json!({
+            "paginas": [
+                { "personagens": [{ "slug": "pedro", "variante": "ranger" }, { "slug": "fantasma", "variante": null }],
+                  "blocos": [{ "quem": "ana", "texto": "oi" }, { "quem": "narrador", "texto": "x" }] },
+                { "personagens": [{ "slug": "pedro", "variante": "normal" }], "blocos": [] }
+            ],
+            "secundarios": [{ "nome": " Coruja ", "descricao": "coruja cinza de óculos", "tipo": "animal" }]
+        });
+        let (fam, sec) = herdar_personagens(&antiga, &todos);
+        let pares: Vec<(&str, Option<&str>)> = fam.iter().map(|c| (c.slug.as_str(), c.variante.as_deref())).collect();
+        assert_eq!(pares, vec![("pedro", Some("ranger")), ("ana", None)]);
+        assert_eq!(sec.len(), 1);
+        assert_eq!(sec[0].nome, "Coruja");
+        assert!(bloco_herdados(&sec).contains("Coruja: coruja cinza de óculos"));
+
+        let mut nova = Conteudo {
+            secundarios: vec![Secundario { nome: "coruja".into(), descricao: "outra".into(), tipo: String::new() }],
+            ..Default::default()
+        };
+        let mais = Secundario { nome: "Lobo".into(), descricao: "lobo azul".into(), tipo: "animal".into() };
+        juntar_herdados(&mut nova, &[sec[0].clone(), mais]);
+        assert_eq!(nova.secundarios.len(), 2);
+        assert_eq!(nova.secundarios[0].descricao, "coruja cinza de óculos");
+        assert_eq!(nova.secundarios[0].tipo, "animal");
+        assert_eq!(nova.secundarios[1].nome, "Lobo");
+    }
 
     /// Saída estruturada estrita (Anthropic/OpenAI): todo objeto precisa de additionalProperties=false
     /// e de todas as propriedades em "required". Se um campo novo esquecer disso, a IA recusa o pedido.

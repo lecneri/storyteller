@@ -216,14 +216,14 @@
   }
 
   // Secundário salvo como personagem: falas e cenas passam a apontar para o slug novo.
-  function secundarioVirouPersonagem(paginas, nome, slug) {
+  function secundarioVirouPersonagem(paginas, nome, slug, variante) {
     for (const p of paginas) {
       for (const b of p.blocos || []) {
         if (b.quem.startsWith('voz:') && b.nome === nome) { b.quem = slug; delete b.nome; delete b.tom; delete b.velocidade; }
       }
       if ((p.secundarios || []).includes(nome)) {
         p.secundarios = p.secundarios.filter((n) => n !== nome);
-        (p.personagens = p.personagens || []).push({ slug, variante: null });
+        (p.personagens = p.personagens || []).push({ slug, variante: variante || null });
       }
     }
   }

@@ -411,7 +411,8 @@
     const its = comLote.filter((i) => i.lote === lote);
     return { total: its.filter((i) => i.estado !== 'cancelado').length, feitas: its.filter((i) => i.estado === 'feito').length,
       falhas: its.filter((i) => i.estado === 'erro'), ativos: its.filter(ativo).length,
-      pendentes: its.filter((i) => i.estado === 'pendente').length, lote };
+      pendentes: its.filter((i) => i.estado === 'pendente').length,
+      parando: its.some((i) => i.estado === 'cancelado') && !its.some((i) => i.estado === 'pendente' || i.estado === 'aguardando'), lote };
   }
   const novaChave = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   async function pedirImagem(corpo) {
@@ -441,7 +442,7 @@
   async function gerarTodas(botao) {
     const l = loteAtual();
     if (l && l.ativos) {
-      botao.textContent = '⏳ Parando após a imagem atual…';
+      botao.textContent = '⏳ Parando após a imagem atual…'; botao.disabled = true;
       await fetch(location.pathname + '/imagens/parar', { method: 'POST' }).catch(() => {});
       acompanharImagens();
       return;
@@ -488,6 +489,8 @@
   function rotuloTodas() {
     const l = loteAtual();
     if (!l || !l.ativos) return '🖼️ Gerar todas as imagens com IA';
+    // Depois do "parar": só falta a que já começou (não dá para interromper no meio).
+    if (l.parando) return '⏳ Parando: terminando a imagem que já começou (' + l.feitas + ' pronta' + (l.feitas === 1 ? '' : 's') + ')';
     return l.pendentes === l.ativos && !l.feitas ? '⏳ Na fila… (⏹ parar)' : '⏹ Parar (' + l.feitas + '/' + l.total + ' prontas)';
   }
   // Rótulos dos botões sem redesenhar a página (não tira a pessoa do lugar).
@@ -501,7 +504,7 @@
     const bc = raiz.querySelector('[data-img-capa]');
     if (bc) { const it = itemDaCapa(); bc.disabled = !!it; bc.textContent = it ? it.rotulo : '✨ Gerar capa com IA'; }
     const bt = raiz.querySelector('[data-gerar-todas]');
-    if (bt) bt.textContent = rotuloTodas();
+    if (bt) { bt.textContent = rotuloTodas(); const l = loteAtual(); bt.disabled = !!(l && l.ativos && l.parando); }
     atualizarAvisoPago();
   }
   async function acompanharImagens() {
@@ -790,14 +793,24 @@
     if (!personagens.length) return null;
     const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const parecido = personagens.find((p) => norm(p.nome) === norm(x.nome) || ((p.ficha || {}).apelidos || []).some((a) => norm(a) === norm(x.nome)));
-    const sel = el('select', { title: 'Personagem da família' },
+    // Cada personagem com as variantes dele: a cena passa a usar a imagem da variante escolhida.
+    const opcoes = (p) => {
+      const vs = (p.variantes || []).filter((v) => !v.arquivada);
+      const marca = parecido === p ? ' (parece ser)' : '';
+      if (vs.length < 2) return el('option', { value: p.slug + ':' + ((vs[0] || {}).slug || '') }, p.nome + marca);
+      return el('optgroup', { label: p.nome + marca }, vs.map((v) => el('option', { value: p.slug + ':' + v.slug }, p.nome + ' › ' + v.nome)));
+    };
+    const sel = el('select', { title: 'Personagem da família (e a variante dele)' },
       el('option', { value: '' }, '🔗 É o personagem…'),
-      personagens.map((p) => el('option', { value: p.slug }, p.nome + (parecido === p ? ' (parece ser)' : ''))));
+      personagens.map(opcoes));
     sel.addEventListener('change', async () => {
-      const p = personagens.find((q) => q.slug === sel.value);
+      const [slug, vslug] = sel.value.split(':');
+      const p = personagens.find((q) => q.slug === slug);
       if (!p) return;
-      if (!confirm('“' + x.nome + '” desta história passa a ser ' + p.nome + '? As falas usam a voz de ' + p.nome + ' e as cenas levam a imagem dele.')) { sel.value = ''; return; }
-      L.secundarioVirouPersonagem(estado.paginas, x.nome, p.slug);
+      const v = vslug ? (p.variantes || []).find((q) => q.slug === vslug) : null;
+      const quem = p.nome + (v && (p.variantes || []).filter((q) => !q.arquivada).length > 1 ? ' (' + v.nome + ')' : '');
+      if (!confirm('“' + x.nome + '” desta história passa a ser ' + quem + '? As falas usam a voz de ' + p.nome + ' e as cenas levam a imagem dele.')) { sel.value = ''; return; }
+      L.secundarioVirouPersonagem(estado.paginas, x.nome, p.slug, v ? v.slug : null);
       // Sem repetir o personagem na mesma cena.
       for (const pg of estado.paginas) {
         const vistos = new Set();
@@ -805,7 +818,7 @@
       }
       estado.secundarios.splice(estado.secundarios.indexOf(x), 1);
       mudou(); desenhar(); await salvar();
-      aviso(x.nome + ' agora é ' + p.nome + ' ✓');
+      aviso(x.nome + ' agora é ' + quem + ' ✓');
     });
     return sel;
   }
@@ -1522,6 +1535,7 @@
         fonteUI(),
         dados.imagem_api && estado.paginas.length ? el('button', { type: 'button', class: 'secundario', 'data-gerar-todas': true,
           title: 'Gera com IA a imagem de cada página sem imagem, na fila do servidor (pode fechar a aba)',
+          disabled: !!((loteAtual() || {}).ativos && loteAtual().parando),
           onclick: (e) => gerarTodas(e.currentTarget) }, rotuloTodas()) : null,
         el('button', { type: 'button', class: 'secundario', onclick: gerarNarracao }, '🎙️ Gerar narração')),
         el('button', { type: 'button', class: 'secundario so-celular', 'aria-expanded': String(barraAberta),

@@ -33,6 +33,8 @@ pub struct Preparo {
     /// Slugs dos lugares da família (para validar o "lugar" das páginas).
     pub(super) lugares: Vec<String>,
     continua_de: Vec<Uuid>,
+    /// Secundários das histórias continuadas (#historia), que entram na nova.
+    herdados: Vec<super::Secundario>,
     pub pedido: ia::PedidoTexto,
 }
 
@@ -123,6 +125,7 @@ pub async fn preparar_com(st: &AppState, id: Uuid, extra: &str) -> anyhow::Resul
     // #historia:memoria e #memoria trazem as marcações da memória.
     let mut referencias = Vec::new();
     let mut continua_de = Vec::new();
+    let mut herdados: Vec<super::Secundario> = Vec::new();
     let mut memoria: Vec<(String, Vec<String>)> = Vec::new();
     let mut somar = |titulo: String, itens: Vec<String>| {
         if !itens.is_empty() && !memoria.iter().any(|(t, _)| *t == titulo) {
@@ -148,15 +151,29 @@ pub async fn preparar_com(st: &AppState, id: Uuid, extra: &str) -> anyhow::Resul
                 estantes.extend(e);
             }
             Citacao::Referencia(slug) => {
-                let achada: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
-                    "SELECT id, titulo, referencia FROM conteudo.historias WHERE familia_id = $1 AND slug = $2 AND id <> $3",
+                let achada: Option<(Uuid, String, Option<String>, Value)> = sqlx::query_as(
+                    "SELECT id, titulo, referencia, conteudo FROM conteudo.historias WHERE familia_id = $1 AND slug = $2 AND id <> $3",
                 )
                 .bind(h.familia_id)
                 .bind(&slug)
                 .bind(id)
                 .fetch_optional(&st.db)
                 .await?;
-                if let Some((hid, titulo, referencia)) = achada {
+                if let Some((hid, titulo, referencia, conteudo_antigo)) = achada {
+                    // Continuação: os personagens de lá entram nesta (os da família com a variante usada; os secundários com a aparência).
+                    let (da_familia, secundarios) = super::prompt::herdar_personagens(&conteudo_antigo, &todos);
+                    for n in da_familia {
+                        match citados.iter_mut().find(|c| c.slug == n.slug) {
+                            Some(c) if c.variante.is_none() => c.variante = n.variante,
+                            Some(_) => {}
+                            None => citados.push(n),
+                        }
+                    }
+                    for sec in secundarios {
+                        if !herdados.iter().any(|x| x.nome.to_lowercase() == sec.nome.to_lowercase()) {
+                            herdados.push(sec);
+                        }
+                    }
                     let referencia = match referencia.filter(|m| !m.trim().is_empty()) {
                         Some(m) => m,
                         None => gerar_referencia(st, hid).await?,
@@ -223,12 +240,13 @@ pub async fn preparar_com(st: &AppState, id: Uuid, extra: &str) -> anyhow::Resul
         }
     }
     let mut prompt = montar_prompt(&briefing, &h.faixa, &h.narracao, &citados, &todos, estilo, instrucoes, &referencias, &vozes_usadas);
+    prompt.push_str(&super::prompt::bloco_herdados(&herdados));
     prompt.push_str(&super::prompt::bloco_memoria(&memoria));
     prompt.push_str(&super::prompt::bloco_gravar(h.memoria_gravar.as_deref().unwrap_or_default()));
     prompt.push_str(&super::prompt::bloco_lugares(&crate::lugares::para_ia(&lugares_familia, &lugares_citados)));
     let pedido = ia::PedidoTexto { sistema: SISTEMA.into(), imagens: Vec::new(), prompt, schema: schema_historia() };
     let lugares = lugares_familia.into_iter().map(|l| l.slug).collect();
-    Ok(Preparo { familia_id: h.familia_id, faixa: h.faixa, narracao: h.narracao, citados, todos, lugares, continua_de, pedido })
+    Ok(Preparo { familia_id: h.familia_id, faixa: h.faixa, narracao: h.narracao, citados, todos, lugares, continua_de, herdados, pedido })
 }
 
 pub async fn executar_geracao(st: &AppState, payload: &Value) -> anyhow::Result<()> {
@@ -260,6 +278,7 @@ pub async fn gravar(st: &AppState, id: Uuid, p: &Preparo, resposta: &Value) -> a
         json!({ "paginas": resposta["paginas"], "secundarios": resposta["secundarios"], "lugares": resposta["lugares"] }),
     )?;
     let mut conteudo = normalizar(conteudo, &h.narracao, citados, todos);
+    super::prompt::juntar_herdados(&mut conteudo, &p.herdados);
     super::prompt::ajustar_lugares(&mut conteudo, &p.lugares);
     if conteudo.paginas.is_empty() {
         anyhow::bail!("a IA devolveu uma história vazia");

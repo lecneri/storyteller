@@ -84,6 +84,12 @@ test('secundário vira personagem: voz, falas e cenas', () => {
   assert.deepEqual(paginas[0].personagens, [{ slug: 'pirata', variante: null }]);
 });
 
+test('secundário vira personagem na variante escolhida', () => {
+  const paginas = [{ secundarios: ['Ranger'], personagens: [], blocos: [] }];
+  L.secundarioVirouPersonagem(paginas, 'Ranger', 'pedro', 'ranger');
+  assert.deepEqual(paginas[0].personagens, [{ slug: 'pedro', variante: 'ranger' }]);
+});
+
 test('renomear secundário atualiza as páginas', () => {
   const paginas = [{ secundarios: ['Pirata', 'Coruja'] }, {}];
   L.renomearSecundario(paginas, 'Pirata', 'Pirata Caveira');
