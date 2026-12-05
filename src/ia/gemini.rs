@@ -5,6 +5,7 @@
 //! - 400/404 com modelo escolhido na chave: tenta uma vez com o modelo padrão.
 //! Usada pelo texto (ia::api) e pelas imagens (imagem.rs).
 
+use crate::util::OuPadrao;
 use std::time::Duration;
 
 use anyhow::bail;
@@ -78,7 +79,7 @@ pub async fn gerar(chave: &str, modelo: &str, modelo_padrao: &str, corpo: &Value
             Ok(r) => {
                 let status = r.status();
                 let retry_after = r.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(String::from);
-                let j: Value = r.json().await.unwrap_or_default();
+                let j: Value = r.json().await.ou_padrao("ia::gemini::gerar");
                 if status.is_success() {
                     return Ok(j);
                 }

@@ -1,6 +1,7 @@
 //! Lista, ficha e página de detalhe do personagem.
 
 
+use crate::util::OuPadrao;
 use askama::Template;
 use axum::{
     extract::{Form, Path, State},
@@ -434,7 +435,7 @@ pub(super) async fn detalhe_com(st: &AppState, s: Sessao, slug: &str, erro: Opti
                     .bind(p.id)
                     .fetch_all(&st.db)
                     .await
-                    .unwrap_or_default();
+                    .ou_padrao("personagens::paginas::detalhe_com");
             let grupos_familia: Vec<String> = sqlx::query_scalar(
                 "SELECT DISTINCT trim(g) FROM conteudo.personagens p, jsonb_array_elements_text(COALESCE(p.ficha->'grupos', '[]')) g
                   WHERE p.familia_id = $1 AND trim(g) <> '' ORDER BY 1",
@@ -442,7 +443,7 @@ pub(super) async fn detalhe_com(st: &AppState, s: Sessao, slug: &str, erro: Opti
             .bind(s.familia_id)
             .fetch_all(&st.db)
             .await
-            .unwrap_or_default();
+            .ou_padrao("personagens::paginas::detalhe_com");
             let fila = crate::fila_imagens::do_personagem(st, s.familia_id, p.id).await;
             render(PaginaPersonagem {
                 s, p, variantes, tipos: TIPOS.to_vec(), erro, imagem_api, recorte: crate::recorte::disponivel(), outros, grupos_familia, fila,

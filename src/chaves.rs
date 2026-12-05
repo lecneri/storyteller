@@ -1,6 +1,7 @@
 //! Seção "Chaves": cada chave de API (da família ou do sistema) escolhe o seu modelo,
 //! com a lista carregada do próprio provedor, e pode ser testada.
 
+use crate::util::OuPadrao;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -34,7 +35,7 @@ pub async fn linhas(st: &AppState, familia: Option<Uuid>) -> Vec<LinhaChave> {
     .bind(familia)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default();
+    .ou_padrao("chaves::linhas");
     v.into_iter()
         .map(|(p, f, m, mi)| LinhaChave {
             nome: crate::familia::PROVEDORES.iter().find(|(k, _)| *k == p).map(|(_, n)| n.to_string()).unwrap_or_else(|| p.clone()),
@@ -125,7 +126,7 @@ pub async fn modelos(State(st): State<AppState>, s: Sessao, Path((esc, provedor)
         Err(e) => return erro(format!("Não consegui falar com o provedor: {e}")),
     };
     let status = r.status();
-    let j: Value = r.json().await.unwrap_or_default();
+    let j: Value = r.json().await.ou_padrao("chaves::modelos");
     if !status.is_success() {
         return erro(format!("{status}: {}", j["error"]["message"].as_str().unwrap_or("a chave foi recusada")));
     }

@@ -1,5 +1,6 @@
 //! Compartilhamento: conexões entre famílias, visibilidade (item vence grupo), cópia e links públicos.
 
+use crate::util::OuPadrao;
 use askama::Template;
 use axum::{
     body::Body,
@@ -135,7 +136,7 @@ pub async fn desconectar(State(st): State<AppState>, s: Sessao, Path(outra): Pat
 // ───────────── regra de visibilidade (item → estante → família) ─────────────
 
 async fn destinos(st: &AppState, tipo: &str, id: Uuid) -> Vec<Uuid> {
-    destinos_ou_erro(st, tipo, id).await.unwrap_or_default()
+    destinos_ou_erro(st, tipo, id).await.ou_padrao("partilha::destinos")
 }
 
 /// Para decidir quem pode ler: um erro do banco não pode virar "lista vazia" (que significa "todas as conectadas").
@@ -240,7 +241,7 @@ pub async fn compartilhadas_comigo(st: &AppState, leitora: Uuid) -> Vec<(Uuid, S
     .bind(leitora)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default();
+    .ou_padrao("partilha::compartilhadas_comigo");
     let mut v = Vec::new();
     for c in candidatas {
         if pode_ler_historia(st, leitora, c.0).await {
@@ -323,7 +324,7 @@ async fn pagina(st: &AppState, s: Sessao, tipo: String, id: Uuid, novo_link: Opt
     .bind(id)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default();
+    .ou_padrao("partilha::pagina");
     let pode_link = tipo != "personagem";
     render(PaginaCompartilhar { s, tipo, id, nome, voltar, visibilidade, conectadas, escolhidas, links, novo_link, pode_link })
 }
@@ -458,7 +459,7 @@ async fn narrar_link(st: &AppState, familia: Uuid, tipo: &str, id: Uuid, vozes_f
         .bind(id)
         .fetch_all(&st.db)
         .await
-        .unwrap_or_default()
+        .ou_padrao("partilha::narrar_link")
     };
     let job = if vozes_familia { "gerar_narracao" } else { "narrar_publico" };
     for h in historias {
@@ -565,7 +566,7 @@ pub async fn publico(State(st): State<AppState>, Path(token): Path<String>) -> R
         .bind(l.item_id)
         .fetch_one(&st.db)
         .await
-        .unwrap_or_default();
+        .ou_padrao("partilha::publico");
     let historias: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
         "SELECT h.id, h.titulo,
                 COALESCE(h.capa::text, (SELECT pg->'midia'->>'id' FROM jsonb_array_elements(h.conteudo->'paginas') pg
@@ -577,7 +578,7 @@ pub async fn publico(State(st): State<AppState>, Path(token): Path<String>) -> R
     .bind(l.item_id)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default();
+    .ou_padrao("partilha::publico");
     render(PaginaPublicaEstante { token, nome, historias })
 }
 
@@ -684,7 +685,7 @@ pub async fn publico_audio(State(st): State<AppState>, Path(token): Path<String>
         .bind(l.familia_id)
         .fetch_one(&st.db)
         .await
-        .unwrap_or_default();
+        .ou_padrao("partilha::publico_audio");
     match tts::sintetizar(&st, l.familia_id, &slug, &p.texto, &voz).await {
         Ok(a) => Json(json!({ "audio": format!("/p/{token}/midia/{}", a.arquivo), "duracao": a.duracao, "palavras": a.palavras }))
             .into_response(),

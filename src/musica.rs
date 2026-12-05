@@ -2,6 +2,7 @@
 //! das pontas (para o loop não ter buraco) e com volume padronizado. O leitor e o vídeo tocam em loop,
 //! abaixando quando a narração fala.
 
+use crate::util::OuPadrao;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -302,7 +303,7 @@ pub async fn criar_modelo(State(st): State<AppState>, s: Sessao, mut multipart: 
                 Err(_) => return erro_json("O arquivo não chegou inteiro. Tente de novo."),
             }
         } else {
-            let v = campo.text().await.unwrap_or_default().trim().to_string();
+            let v = campo.text().await.ou_padrao("musica::criar_modelo").trim().to_string();
             match nome.as_str() {
                 "titulo" => titulo = v,
                 "clima" => clima = v,

@@ -1,5 +1,6 @@
 //! Modo leitura (criança): só estantes e player; sair exige o PIN dos pais.
 
+use crate::util::OuPadrao;
 use askama::Template;
 use axum::{
     body::Body,
@@ -72,7 +73,7 @@ pub async fn inicio(State(st): State<AppState>, s: Sessao) -> Response {
         .bind(leitor_id)
         .fetch_one(&st.db)
         .await
-        .unwrap_or_default();
+        .ou_padrao("crianca::inicio");
     // Estantes visíveis para este leitor (sem configuração = todas).
     let visiveis: Option<Vec<String>> = perfil["estantes"]
         .as_array()

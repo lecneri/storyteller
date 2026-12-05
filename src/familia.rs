@@ -1,5 +1,6 @@
 //! Família: configurações, membros e papéis, convites por link, chaves de API próprias e troca de família.
 
+use crate::util::OuPadrao;
 use askama::Template;
 use axum::{
     extract::{Form, Path, State},
@@ -93,8 +94,8 @@ async fn pagina(st: &AppState, s: Sessao, novo_link: Option<String>, aviso: Opti
     .fetch_all(&st.db)
     .await;
     let linhas_chaves = crate::chaves::linhas(st, Some(s.familia_id)).await;
-    let conectadas = crate::partilha::conectadas(st, s.familia_id).await.unwrap_or_default();
-    let pedidos = crate::partilha::pedidos_recebidos(st, s.familia_id).await.unwrap_or_default();
+    let conectadas = crate::partilha::conectadas(st, s.familia_id).await.ou_padrao("familia::pagina");
+    let pedidos = crate::partilha::pedidos_recebidos(st, s.familia_id).await.ou_padrao("familia::pagina");
     match (cfg, membros, convites) {
         (Ok(cfg), Ok(membros), Ok(convites)) => render(PaginaFamilia {
             conectadas,

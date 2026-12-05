@@ -1,6 +1,7 @@
 //! Importações com erro: a resposta de outra IA colada (história nova, ajuda do editor, memória) que não deu para usar
 //! fica guardada com o erro, para investigar em Sistema › Importações com erro. Só as 20 últimas por família, até 30 dias.
 
+use crate::util::OuPadrao;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -76,5 +77,5 @@ pub async fn ultimas(st: &AppState) -> Vec<Linha> {
     )
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default()
+    .ou_padrao("importacoes::ultimas")
 }

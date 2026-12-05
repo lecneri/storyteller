@@ -5,6 +5,7 @@ mod api;
 mod cli;
 pub mod gemini;
 
+use crate::util::OuPadrao;
 use anyhow::{anyhow, bail};
 use serde_json::Value;
 
@@ -63,13 +64,15 @@ async fn chaves(st: &crate::AppState, familia: Option<uuid::Uuid>) -> anyhow::Re
 }
 
 async fn registrar_uso(st: &crate::AppState, familia: uuid::Uuid, via: &str, provedor: &str, modelo: Option<&str>) {
-    let _ = sqlx::query("INSERT INTO ia.uso (familia_id, tarefa, via, provedor, modelo) VALUES ($1, 'texto', $2, $3, $4)")
+    sqlx::query("INSERT INTO ia.uso (familia_id, tarefa, via, provedor, modelo) VALUES ($1, 'texto', $2, $3, $4)")
         .bind(familia)
         .bind(via)
         .bind(provedor)
         .bind(modelo)
         .execute(&st.db)
-        .await;
+        .await
+        .map(|_| ())
+        .ou_padrao("ia::registrar_uso");
 }
 
 /// Fontes de IA na ordem da família, sem repetir e sem nomes estranhos; as que faltam vão no fim.

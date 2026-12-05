@@ -1,5 +1,6 @@
 //! Configurações do sistema (só admin do sistema): famílias, flags de CLI e chave do sistema, limites e chaves.
 
+use crate::util::OuPadrao;
 use askama::Template;
 use axum::{
     extract::{Path, Query, RawForm, State},
@@ -314,7 +315,7 @@ async fn pagina_familia(st: &AppState, s: Sessao, id: Uuid, novo_link: Option<St
     .bind(id)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default();
+    .ou_padrao("sistema::pagina_familia");
     let uso: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT via, provedor, count(*) FROM ia.uso WHERE familia_id = $1 AND criado_em > now() - interval '7 days'
           GROUP BY via, provedor ORDER BY count(*) DESC",
@@ -322,7 +323,7 @@ async fn pagina_familia(st: &AppState, s: Sessao, id: Uuid, novo_link: Option<St
     .bind(id)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default();
+    .ou_padrao("sistema::pagina_familia");
     let todas = crate::ia::situacao_clis().await;
     let situacao: Vec<(String, String)> = todas.iter().map(|c| (c.nome.clone(), c.situacao.clone())).collect();
     let clis = opcoes_cli(&f.clis, &situacao);
@@ -542,7 +543,7 @@ pub async fn email_teste(State(st): State<AppState>, s: Sessao) -> Response {
         .bind(s.usuario_id)
         .fetch_one(&st.db)
         .await
-        .unwrap_or_default();
+        .ou_padrao("sistema::email_teste");
     let aviso = if !crate::email::configurado() {
         "Preencha usuário e senha do e-mail primeiro.".to_string()
     } else {

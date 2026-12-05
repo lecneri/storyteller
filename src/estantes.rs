@@ -1,5 +1,6 @@
 //! Estantes: coleções de histórias com padrões (personagens, variantes, estilo).
 
+use crate::util::OuPadrao;
 use askama::Template;
 use axum::{
     extract::{Path, RawForm, State},
@@ -301,7 +302,7 @@ async fn memoria_da_estante(st: &AppState, estante: Uuid) -> Vec<(Uuid, String, 
     .bind(estante)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default();
+    .ou_padrao("estantes::memoria_da_estante");
     linhas.into_iter().map(|(id, t, m)| (id, t, crate::historias::itens_memoria(&m))).collect()
 }
 

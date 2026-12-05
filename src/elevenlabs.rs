@@ -1,6 +1,7 @@
 //! ElevenLabs: vozes da conta da família, síntese (com o tempo de cada palavra) e créditos.
 //! Cada família usa a própria chave (provedor "elevenlabs" em ia.chaves).
 
+use crate::util::OuPadrao;
 use anyhow::{bail, Context};
 use base64::Engine;
 use serde_json::{json, Value};
@@ -45,7 +46,7 @@ fn motivo(status: reqwest::StatusCode, j: &Value) -> String {
 async fn get(chave: &str, caminho: &str) -> anyhow::Result<Value> {
     let r = http(20).get(format!("{BASE}{caminho}")).header("xi-api-key", chave).send().await.context("não consegui falar com a ElevenLabs")?;
     let status = r.status();
-    let j: Value = r.json().await.unwrap_or_default();
+    let j: Value = r.json().await.ou_padrao("elevenlabs::get");
     if !status.is_success() {
         bail!("{}", motivo(status, &j));
     }
@@ -152,7 +153,7 @@ pub async fn sintetizar(chave: &str, modelo: &str, voz: &str, texto: &str, vel: 
         .await
         .context("não consegui falar com a ElevenLabs")?;
     let status = r.status();
-    let j: Value = r.json().await.unwrap_or_default();
+    let j: Value = r.json().await.ou_padrao("elevenlabs::sintetizar");
     if !status.is_success() {
         bail!("{}", motivo(status, &j));
     }

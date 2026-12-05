@@ -1,6 +1,7 @@
 //! Geração de imagem por API (chave da família ou do sistema): OpenAI (gpt-image) ou Gemini (imagem).
 //! Sem chave disponível, o app usa o modo manual (kit de prompt + referências).
 
+use crate::util::OuPadrao;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
@@ -208,13 +209,15 @@ pub async fn gerar_na_fila(
             Ok(bytes) => {
                 let (mime, ext) = midia::tipo_imagem(&bytes).context("a IA devolveu um arquivo que não é imagem")?;
                 let id = midia::salvar(st, familia, &format!("familias/{familia_slug}/{pasta}"), &bytes, mime, ext).await?;
-                let _ = sqlx::query("INSERT INTO ia.uso (familia_id, tarefa, via, provedor, modelo) VALUES ($1, 'imagem', $2, $3, $4)")
+                sqlx::query("INSERT INTO ia.uso (familia_id, tarefa, via, provedor, modelo) VALUES ($1, 'imagem', $2, $3, $4)")
                     .bind(familia)
                     .bind(via)
                     .bind(&prov)
                     .bind(&modelo)
                     .execute(&st.db)
-                    .await;
+                    .await
+                    .map(|_| ())
+                    .ou_padrao("imagem: registrar uso");
                 return Ok((id, mime.to_string()));
             }
             Err(e) => {

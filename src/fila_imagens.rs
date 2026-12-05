@@ -4,6 +4,7 @@
 //! Imagem de história vai para a fonte da história (a mesma CLI desenha o livro todo); se ela falhar,
 //! só aquele item tenta a próxima fonte da família.
 
+use crate::util::OuPadrao;
 use std::time::Duration;
 
 use anyhow::bail;
@@ -219,7 +220,7 @@ async fn falhou(st: &AppState, item: &Item, fila: &str, erro: &str) -> Result<()
         Some(antes) => format!("{antes} | {}: {erro}", crate::imagem::nome_fila(fila)),
         None => format!("{}: {erro}", crate::imagem::nome_fila(fila)),
     };
-    let filas = crate::imagem::filas(st, item.familia_id).await.unwrap_or_default();
+    let filas = crate::imagem::filas(st, item.familia_id).await.ou_padrao("fila_imagens::falhou");
     let proxima = filas.into_iter().find(|f| !tentadas.contains(f));
     let perguntar = proxima.as_deref() == Some("api") && !item.pago_ok && !pagar_sem_perguntar(st, item.familia_id).await;
     let novo_estado = match &proxima {
@@ -419,7 +420,7 @@ pub async fn da_historia(st: &AppState, familia: Uuid, historia: Uuid) -> Vec<Si
     .bind(historia)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default()
+    .ou_padrao("fila_imagens::da_historia")
 }
 
 /// Itens das variantes de um personagem: os ativos e os que falharam há pouco.
@@ -434,7 +435,7 @@ pub async fn do_personagem(st: &AppState, familia: Uuid, personagem: Uuid) -> Ve
     .bind(personagem)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default()
+    .ou_padrao("fila_imagens::do_personagem")
 }
 
 /// Desenhos de um lugar: os ativos e os que falharam há pouco.
@@ -448,7 +449,7 @@ pub async fn do_lugar(st: &AppState, familia: Uuid, lugar: Uuid) -> Vec<Situacao
     .bind(lugar)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default()
+    .ou_padrao("fila_imagens::do_lugar")
 }
 
 #[derive(Deserialize)]
@@ -465,7 +466,7 @@ pub async fn estado(State(st): State<AppState>, s: Sessao, Query(q): Query<Ids>)
         .bind(&ids)
         .fetch_all(&st.db)
         .await
-        .unwrap_or_default();
+        .ou_padrao("fila_imagens::estado");
     Json(json!({ "itens": itens.iter().map(Situacao::json).collect::<Vec<_>>() })).into_response()
 }
 
@@ -477,7 +478,7 @@ pub async fn resumo(st: &AppState) -> Vec<(String, i64, i64)> {
     )
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default();
+    .ou_padrao("fila_imagens::resumo");
     crate::imagem::todas_filas()
         .into_iter()
         .map(|f| {

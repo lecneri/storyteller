@@ -98,7 +98,8 @@ window.EditorImagens = function (E) {
     const l = loteAtual();
     if (l && l.ativos) {
       botao.textContent = '⏳ Parando após a imagem atual…'; botao.disabled = true;
-      await fetch(location.pathname + '/imagens/parar', { method: 'POST' }).catch(() => {});
+      const r = await fetch(location.pathname + '/imagens/parar', { method: 'POST' }).catch(() => null);
+      if (!r || !r.ok) { aviso('Não consegui parar agora; tente de novo.', 5000); botao.disabled = false; }
       acompanharImagens();
       return;
     }

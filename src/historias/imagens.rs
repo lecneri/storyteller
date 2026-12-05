@@ -6,6 +6,7 @@
 //! um desenho no estilo dela, feito das fotos do lugar. As páginas que dependem dele esperam na fila e o
 //! levam como referência (ver `fila_imagens`).
 
+use crate::util::OuPadrao;
 use axum::{
     extract::{Multipart, Path, State},
     http::StatusCode,
@@ -70,7 +71,7 @@ pub async fn cenarios(st: &AppState, historia: Uuid) -> serde_json::Value {
         .bind(historia)
         .fetch_all(&st.db)
         .await
-        .unwrap_or_default();
+        .ou_padrao("historias::imagens::cenarios");
     linhas.into_iter().map(|(slug, m)| (slug, json!({ "id": m }))).collect::<serde_json::Map<_, _>>().into()
 }
 
@@ -112,7 +113,7 @@ pub async fn chaves_protegidas(st: &AppState, historia: Uuid) -> Vec<String> {
     .bind(historia)
     .fetch_all(&st.db)
     .await
-    .unwrap_or_default()
+    .ou_padrao("historias::imagens::chaves_protegidas")
 }
 
 /// POST /historias/{id}/imagens: "Gerar todas" — uma imagem por página, todas na fila.
@@ -263,15 +264,18 @@ pub async fn parar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) 
     if let Err(r) = da_familia(&st, &s, id).await {
         return r;
     }
-    let _ = sqlx::query(
+    match sqlx::query(
         "UPDATE jobs.imagens SET estado = 'cancelado', atualizado_em = now()
           WHERE historia_id = $1 AND familia_id = $2 AND lote IS NOT NULL AND estado IN ('pendente', 'aguardando')",
     )
     .bind(id)
     .bind(s.familia_id)
     .execute(&st.db)
-    .await;
-    Json(json!({ "ok": true })).into_response()
+    .await
+    {
+        Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => erro_interno(e.into()),
+    }
 }
 
 /// GET /historias/{id}/imagens: itens na fila (e os que terminaram há pouco) e a fonte da história.
@@ -287,7 +291,7 @@ pub async fn estado(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>)
         .ok()
         .flatten()
         .flatten();
-    let filas = crate::imagem::filas(&st, s.familia_id).await.unwrap_or_default();
+    let filas = crate::imagem::filas(&st, s.familia_id).await.ou_padrao("historias::imagens::estado");
     Json(json!({
         "fonte": fonte.filter(|f| filas.contains(f)),
         "filas": filas.iter().map(|f| json!({ "id": f, "nome": crate::imagem::nome_fila(f) })).collect::<Vec<_>>(),
@@ -307,7 +311,7 @@ pub async fn definir_fonte(State(st): State<AppState>, s: Sessao, Path(id): Path
     if let Err(r) = da_familia(&st, &s, id).await {
         return r;
     }
-    let filas = crate::imagem::filas(&st, s.familia_id).await.unwrap_or_default();
+    let filas = crate::imagem::filas(&st, s.familia_id).await.ou_padrao("historias::imagens::definir_fonte");
     let fonte = f.fonte.filter(|x| filas.contains(x));
     match sqlx::query("UPDATE conteudo.historias SET fonte_imagem = $2 WHERE id = $1").bind(id).bind(&fonte).execute(&st.db).await {
         Ok(_) => Json(json!({ "ok": true, "fonte": fonte })).into_response(),

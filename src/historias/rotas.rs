@@ -1,5 +1,6 @@
 //! Rotas das histórias: lista, criação, editor, salvar, mídia, imagem pela IA, menções e apagar.
 
+use crate::util::OuPadrao;
 use askama::Template;
 use axum::{
     extract::{Form, Multipart, Path, State},
@@ -320,7 +321,7 @@ pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) 
         "cenarios": super::imagens::cenarios(&st, id).await,
         "versao": sqlx::query_scalar::<_, i32>("SELECT versao FROM conteudo.historias WHERE id = $1").bind(id).fetch_one(&st.db).await.unwrap_or(0),
         "musica": h.musica.map(|m| json!({ "id": m, "volume": h.musica_volume, "credito": h.musica_credito })),
-        "musicas_modelo": crate::musica::modelos(&st).await.unwrap_or_default(),
+        "musicas_modelo": crate::musica::modelos(&st).await.ou_padrao("historias::rotas::abrir"),
         "climas": crate::musica::CLIMAS.iter().map(|(id, n)| json!({ "id": id, "nome": n })).collect::<Vec<_>>(),
         "imagem_api": crate::imagem::disponivel(&st, s.familia_id).await,
     });
@@ -617,7 +618,7 @@ pub async fn mencoes(State(st): State<AppState>, s: Sessao) -> Response {
             })).collect::<Vec<_>>(),
             "grupos": grupos_json(&p),
             "estantes": sqlx::query_as::<_, (String, String)>("SELECT slug, nome FROM conteudo.estantes WHERE familia_id = $1 ORDER BY ordem, nome")
-                .bind(s.familia_id).fetch_all(&st.db).await.unwrap_or_default().into_iter()
+                .bind(s.familia_id).fetch_all(&st.db).await.ou_padrao("historias::rotas::mencoes").into_iter()
                 .map(|(slug, nome)| json!({ "slug": slug, "nome": nome })).collect::<Vec<_>>(),
             "lugares": lugares,
             "historias": h.into_iter().map(|(slug, titulo)| json!({ "slug": slug, "titulo": titulo })).collect::<Vec<_>>(),

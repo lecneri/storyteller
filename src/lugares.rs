@@ -3,6 +3,7 @@
 //! Um lugar pode ficar dentro de outro (Orla › Passarela do Caranguejo › Caranguejo gigante), até 3 níveis:
 //! cita-se qualquer nível pelo @ dele, e cada um tem as próprias fotos.
 
+use crate::util::OuPadrao;
 use askama::Template;
 use axum::{
     extract::{Multipart, Path, Query, State},
@@ -115,7 +116,7 @@ pub async fn da_familia(st: &AppState, familia: Uuid) -> Vec<Lugar> {
         .bind(familia)
         .fetch_all(&st.db)
         .await
-        .unwrap_or_default()
+        .ou_padrao("lugares::da_familia")
 }
 
 async fn buscar(st: &AppState, familia: Uuid, slug: &str) -> Option<Lugar> {
@@ -584,14 +585,17 @@ pub async fn enviar_refs(State(st): State<AppState>, s: Sessao, Path(slug): Path
 
 /// POST /lugares/{slug}/tirar-ref/{ref}
 pub async fn tirar_ref(State(st): State<AppState>, s: Sessao, Path((slug, ref_id)): Path<(String, Uuid)>) -> Response {
-    let _ = sqlx::query(
+    if let Err(e) = sqlx::query(
         "UPDATE conteudo.lugares SET referencias = array_remove(referencias, $3), atualizado_em = now() WHERE familia_id = $1 AND slug = $2",
     )
     .bind(s.familia_id)
     .bind(&slug)
     .bind(ref_id)
     .execute(&st.db)
-    .await;
+    .await
+    {
+        return erro_interno(e.into());
+    }
     Redirect::to(&format!("/lugares/{slug}")).into_response()
 }
 

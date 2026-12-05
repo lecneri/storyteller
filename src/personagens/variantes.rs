@@ -1,5 +1,6 @@
 //! Variantes (forma × estilo): criar, marcar atual, imagens de referência, arquivar.
 
+use crate::util::OuPadrao;
 use std::collections::HashMap;
 
 use axum::{
@@ -31,7 +32,7 @@ pub(crate) async fn ler_multipart(mut mp: Multipart) -> Result<(HashMap<String, 
                 arquivos.push(bytes.to_vec());
             }
         } else {
-            let t = campo.text().await.unwrap_or_default();
+            let t = campo.text().await.ou_padrao("personagens::variantes::ler_multipart");
             // Caixinhas repetidas ("grupo"): junta com vírgula.
             match campos.get_mut(&nome) {
                 Some(v) if nome == "grupo" => {

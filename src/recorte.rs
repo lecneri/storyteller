@@ -1,6 +1,7 @@
 //! Tirar o fundo das imagens dos personagens: o serviço "recorte" (rembg, rede interna) devolve um PNG transparente.
 //! Sem RECORTE_URL, o recurso some da tela e os desenhos ficam como vieram.
 
+use crate::util::OuPadrao;
 use std::time::Duration;
 
 use anyhow::{bail, Context};
@@ -27,7 +28,7 @@ async fn tirar_fundo(bytes: Vec<u8>) -> anyhow::Result<Vec<u8>> {
         .await
         .context("o serviço de recorte não respondeu")?;
     if !r.status().is_success() {
-        bail!("o recorte falhou: {}", r.text().await.unwrap_or_default());
+        bail!("o recorte falhou: {}", r.text().await.ou_padrao("recorte::tirar_fundo"));
     }
     let png = r.bytes().await?.to_vec();
     if midia::tipo_imagem(&png).map(|(m, _)| m) != Some("image/png") {
