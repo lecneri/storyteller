@@ -34,7 +34,9 @@ navegador ──► axum (src/web.rs: rotas, cabeçalhos de segurança)
 | `jobs` | `fila` (tarefas gerais) e `imagens` (fila de imagens) |
 
 As migrações ficam em `migrations/` e rodam sozinhas na subida (`sqlx::migrate!`). As consultas são strings
-(`sqlx::query`/`query_as`), sem checagem na compilação.
+(`sqlx::query`/`query_as`), sem checagem na compilação: `scripts/checar-sql.sh` confere todas contra o banco
+local (`PREPARE` dentro de uma transação desfeita, sem executar), com tabelas, colunas e tipos. Rode depois de
+mexer em SQL ou criar migração (com o `docker compose --profile dev` no ar).
 
 ## Histórias
 

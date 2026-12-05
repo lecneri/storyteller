@@ -95,7 +95,8 @@ docker compose -f docker-compose.prod.yml up -d --build
 ### Testes
 
 ```bash
-./scripts/testar.sh   # Rust (no Docker) + JavaScript (node --test)
+./scripts/testar.sh      # Rust (no Docker) + JavaScript (node --test)
+./scripts/checar-sql.sh  # confere todas as consultas SQL contra o banco local (sem executar)
 ```
 
 Os testes também rodam no começo do `scripts/subir.sh` (deploy). Cobrem as regras sem banco: detecção de `@`/`#` no briefing, schema e prompt da IA, ajuste da
