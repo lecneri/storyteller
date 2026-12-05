@@ -50,12 +50,39 @@ pub struct AppState {
     data_dir: PathBuf,
 }
 
+fn iniciar_logs() -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
+    let filtro = || EnvFilter::try_from_default_env().unwrap_or_else(|_| "storyteller=info".into());
+    let pasta = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".into())).join("logs");
+    let arquivo = std::fs::create_dir_all(&pasta).ok().and_then(|_| {
+        tracing_appender::rolling::Builder::new()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix("storyteller")
+            .filename_suffix("log")
+            .max_log_files(14)
+            .build(&pasta)
+            .ok()
+    });
+    let tela = tracing_subscriber::fmt::layer().with_filter(filtro());
+    match arquivo {
+        Some(a) => {
+            let (escritor, guarda) = tracing_appender::non_blocking(a);
+            let disco = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(escritor).with_filter(filtro());
+            tracing_subscriber::registry().with(tela).with(disco).init();
+            Some(guarda)
+        }
+        None => {
+            tracing_subscriber::registry().with(tela).init();
+            None
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let _ = dotenvy::dotenv();
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "storyteller=info".into()))
-        .init();
+    // Logs na tela (docker logs) e em DATA_DIR/logs (um arquivo por dia, 14 dias): sobrevivem à troca do contêiner.
+    let _guarda_log = iniciar_logs();
 
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL não definida")?;
     let bind: SocketAddr = std::env::var("BIND_ADDR")

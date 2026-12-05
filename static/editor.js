@@ -257,7 +257,10 @@
       atualizarEstados();
       const rodando = j.job === 'pendente' || j.job === 'rodando';
       statusNarracao.textContent = '🎙️ ' + j.prontos + '/' + j.total + ' trechos narrados' +
-        (rodando ? ' · gerando…' : j.job === 'erro' ? ' · erro: ' + (j.erro || '') : '');
+        (rodando ? ' · gerando…' : j.job === 'erro' ? ' · erro: ' + (j.erro || '').split(' — ')[0] + ' (toque para ver o motivo)' : '');
+      // O motivo inteiro (por voz) fica no título e aparece ao tocar.
+      statusNarracao.title = j.job === 'erro' ? (j.erro || '') : '';
+      statusNarracao.onclick = j.job === 'erro' ? () => alert(j.erro || '') : null;
       // Um acompanhamento só (várias chamadas não abrem várias cadeias de consulta).
       clearTimeout(timerNarracao);
       if (rodando) timerNarracao = setTimeout(verNarracao, 3000);

@@ -247,21 +247,45 @@ fn blocos(h: &HistoriaNarrar) -> Vec<(usize, usize, String, String, Option<Grava
     v
 }
 
+/// Trechos que falharam, por voz (quem fala), com o primeiro motivo de cada uma: vai para o erro do job.
+#[derive(Default)]
+struct Falhas {
+    total: usize,
+    por_quem: Vec<(String, usize, String)>,
+}
+
+impl Falhas {
+    fn somar(&mut self, quem: &str, erro: &str) {
+        self.total += 1;
+        match self.por_quem.iter_mut().find(|(q, _, _)| q == quem) {
+            Some(x) => x.1 += 1,
+            None => self.por_quem.push((quem.to_string(), 1, erro.chars().take(160).collect())),
+        }
+    }
+
+    fn mensagem(&self) -> Option<String> {
+        (self.total > 0).then(|| {
+            let detalhes: Vec<String> = self.por_quem.iter().map(|(q, n, e)| format!("{q} ({n}): {e}")).collect();
+            format!("{} trecho(s) não foram gerados — {}", self.total, detalhes.join(" | "))
+        })
+    }
+}
+
 /// Job: gera o áudio de todos os blocos (o que já está no cache é reaproveitado).
 pub async fn executar_narracao(st: &AppState, payload: &Value) -> anyhow::Result<()> {
     let id: Uuid = payload["historia_id"].as_str().unwrap_or_default().parse()?;
     let h = carregar(st, id).await?;
     let vozes = tts::vozes_da_familia(st, h.familia_id).await?;
-    let mut falhas = 0;
+    let mut falhas = Falhas::default();
     // Fala com voz gravada não precisa da voz automática.
     for (_, _, quem, texto, _) in blocos(&h).into_iter().filter(|b| b.4.is_none()) {
         if let Err(e) = tts::sintetizar(st, h.familia_id, &h.familia_slug, &texto, &vozes.de(&quem)).await {
-            tracing::warn!("narração: bloco falhou: {e:#}");
-            falhas += 1;
+            tracing::warn!("narração: bloco de {quem} falhou: {e:#}");
+            falhas.somar(&quem, &format!("{e:#}"));
         }
     }
-    if falhas > 0 {
-        anyhow::bail!("{falhas} trecho(s) não foram gerados; tente de novo");
+    if let Some(msg) = falhas.mensagem() {
+        anyhow::bail!("{msg}; tente de novo");
     }
     sqlx::query("UPDATE conteudo.historias SET estado = 'narracao', atualizado_em = now() WHERE id = $1 AND estado <> 'pronta'")
         .bind(id)
@@ -278,16 +302,16 @@ pub async fn executar_narracao_publica(st: &AppState, payload: &Value) -> anyhow
         .bind(h.familia_id)
         .fetch_all(&st.db)
         .await?;
-    let mut falhas = 0;
+    let mut falhas = Falhas::default();
     for (_, _, quem, texto, _) in blocos(&h).into_iter().filter(|b| b.4.is_none()) {
         let tipo = tipos.iter().find(|(s, _)| s == tts::separar(&quem).0).map(|(_, t)| t.as_str()).unwrap_or("");
         if let Err(e) = tts::sintetizar(st, h.familia_id, &h.familia_slug, &texto, &tts::voz_generica(&quem, tipo)).await {
-            tracing::warn!("narração pública: trecho falhou: {e:#}");
-            falhas += 1;
+            tracing::warn!("narração pública: trecho de {quem} falhou: {e:#}");
+            falhas.somar(&quem, &format!("{e:#}"));
         }
     }
-    if falhas > 0 {
-        anyhow::bail!("{falhas} trecho(s) não foram gerados");
+    if let Some(msg) = falhas.mensagem() {
+        anyhow::bail!("{msg}");
     }
     Ok(())
 }
@@ -429,4 +453,17 @@ async fn converter_gravacao(st: &AppState, familia_id: Uuid, bytes: &[u8]) -> an
     let _ = tokio::fs::remove_file(&entrada).await;
     let _ = tokio::fs::remove_file(&saida).await;
     r
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn falhas_por_voz_com_motivo() {
+        let mut f = super::Falhas::default();
+        assert!(f.mensagem().is_none());
+        f.somar("ricardo", "voz clonada: 503");
+        f.somar("ricardo", "outro");
+        f.somar("narrador", "timeout");
+        assert_eq!(f.mensagem().unwrap(), "3 trecho(s) não foram gerados — ricardo (2): voz clonada: 503 | narrador (1): timeout");
+    }
 }

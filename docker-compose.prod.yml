@@ -20,6 +20,9 @@ services:
       - ${DATA_HOST_DIR:-storyteller-data}:/data
     networks: [db_net, proxy_net, ia_net, default]
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
   # Recorte de fundo das imagens dos personagens (rembg), só na rede interna.
   recorte:
@@ -27,6 +30,9 @@ services:
     container_name: storyteller-recorte
     restart: unless-stopped
     mem_limit: 2g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
 networks:
   db_net:
