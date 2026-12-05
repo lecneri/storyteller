@@ -1,0 +1,8 @@
+# cargo audit: avisos que não valem para este projeto.
+[advisories]
+ignore = [
+  # rsa (Marvin) e libsqlite3-sys: vêm dos drivers MySQL/SQLite do sqlx, que estão no Cargo.lock
+  # mas não são compilados (o projeto só usa Postgres; `cargo tree -i rsa` fica vazio).
+  "RUSTSEC-2023-0071",
+  "RUSTSEC-2026-0459",
+]
