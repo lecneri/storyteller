@@ -14,15 +14,23 @@ Foi feito para famílias: cada uma tem os próprios personagens, estantes e hist
 - **Briefing → IA:** escreva a ideia ("o @leo e o Tito vão à lua…") e a IA escreve a história em páginas.
 - **`@` cita personagens** (com autocompletar e variante: `@leo:super-rangers`). **`#` cita histórias anteriores**: a IA recebe um resumo ("memória") e continua a série.
 - **Editor de blocos:** narrador e falas de cada personagem, páginas inseridas em qualquer posição e tudo editável. Também dá para criar a história à mão, sem IA.
-- **Kit da imagem** em cada página: prompt pronto, referências dos personagens para copiar e colar no ChatGPT/Gemini, e uma área para arrastar o resultado (imagem, GIF ou vídeo). Com uma chave de API, a imagem é gerada direto pelo app.
+- **Kit da imagem** em cada página: prompt pronto, referências dos personagens para copiar e colar no ChatGPT/Gemini, e uma área para arrastar o resultado (imagem, GIF ou vídeo).
+- **Imagens pela fila do servidor:** "Gerar imagem" ou "Gerar todas" usam as assinaturas (Gemini/agy, ChatGPT/Codex) e, se elas falharem, perguntam antes de usar a API paga. Pode fechar a página: a imagem entra no livro quando ficar pronta.
+- **Continuar uma série:** a caixa "Continua da última história" cita a anterior com `#`; os personagens dela entram na nova (mesma variante, mesma aparência).
+- **Música de fundo** do livro e por página (trocar, voltar, silêncio).
 
 **Personagens**
 - Criados à mão ou **com IA** a partir de uma descrição e/ou fotos (a IA gera a ficha e o desenho de referência).
 - **Variantes** (forma × estilo): "Léo normal", "Super Léo no estilo tokusatsu"… Variantes antigas podem ser arquivadas.
 - **Voz por personagem:** escolha da voz, tom e velocidade, com prévia.
 
+**Lugares**
+- Lugares da família com descrição e fotos de referência, **dentro de outros lugares** (Orla › Passarela › Caranguejo). Com foto, a IA descreve o lugar sozinha.
+- Citados com `@lugar:slug`. Em cada história, o lugar com foto ganha um **desenho no estilo do livro**, usado nas páginas que se passam ali.
+
 **Ler e ouvir**
 - **Player de livro:** abre em modo leitura. O ▶ narra, destaca a palavra que está sendo lida (karaokê) e vira a página. No celular em pé, vira uma coluna.
+- **Exportar** em PDF e vídeo; imprimir.
 - **Animações e sons** por página (estrelas, chuva, neve, bolhas, tremor, explosão "KABUM!"…), sintetizados no navegador, sem arquivos de áudio.
 - **Modo leitura para crianças:** mostra só as estantes delas e o player. Para sair, é preciso o PIN dos pais.
 
@@ -42,7 +50,7 @@ Foi feito para famílias: cada uma tem os próprios personagens, estantes e hist
 | Banco | Postgres 18 (imagem `pgvector/pgvector:pg18`), schemas `acesso`, `conteudo`, `partilha`, `midia`, `ia`, `jobs` |
 | Fila de tarefas | no próprio Postgres (`FOR UPDATE SKIP LOCKED`) |
 | Texto (IA) | CLIs de assinatura (Claude Code, Antigravity `agy`) **ou** APIs (Anthropic, Gemini, OpenAI) |
-| Imagem (IA) | OpenAI (gpt-image) ou Gemini, ou modo manual (kit de prompt) |
+| Imagem (IA) | fila no servidor: assinaturas (Codex, agy) e depois chave de API (OpenAI gpt-image ou Gemini), ou modo manual (kit de prompt) |
 | Narração | [edge-tts](https://github.com/rany2/edge-tts) (gratuito), com o tempo de cada palavra para o karaokê |
 | Vozes premium (opcional) | [ElevenLabs](https://elevenlabs.io): cada família cadastra a própria chave em Família → Chaves; as vozes da conta aparecem no seletor de voz. Sem créditos, a fala sai pela voz grátis de reserva |
 | Frontend | HTML gerado no servidor + JavaScript sem framework (editor, player, efeitos) |
@@ -80,6 +88,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 - O container roda como o usuário `APP_UID:APP_GID` (padrão `1000:1000`). A pasta de dados precisa ter esse dono.
+- **Logs:** além de `docker logs`, ficam em `logs/` dentro da pasta de dados (um arquivo por dia, 14 dias).
 - **Backup:** faça backup do banco **e** da pasta de dados. A pasta guarda as mídias e o arquivo `segredos/chave-mestra`, sem o qual os segredos salvos não podem ser lidos.
 - Funciona em x86_64 e arm64.
 
@@ -89,7 +98,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 ./scripts/testar.sh   # Rust (no Docker) + JavaScript (node --test)
 ```
 
-Os testes cobrem as regras sem banco: detecção de `@`/`#` no briefing, schema e prompt da IA, ajuste da
+Os testes também rodam no começo do `scripts/subir.sh` (deploy). Cobrem as regras sem banco: detecção de `@`/`#` no briefing, schema e prompt da IA, ajuste da
 resposta da IA, vozes (chaves, extras, vozes do sistema), "virar variante", leitura das respostas dos CLIs,
 login dos CLIs pelo site, tipos de mídia, exportação e as regras do editor (`static/editor-logica.js`).
 
@@ -104,9 +113,11 @@ src/          rotas e regras; módulos maiores em pastas:
               ia/ (escolha da rota, cli = assinaturas, api = chaves)
 migrations/   esquema do banco (sqlx)
 templates/    páginas (askama)
-static/       CSS e JS: comum.js (helpers), editor + editor-logica.js, player, efeitos/sons, vozes, briefing
+static/       CSS e JS: comum.js (helpers), editor (editor.js + editor-falas, -imagens, -paineis, -logica),
+              player, efeitos/sons, vozes, briefing
 tests/js/     testes do JavaScript (node --test)
-scripts/      st-tts.py (narração com edge-tts), testar.sh
+scripts/      st-tts.py (narração com edge-tts), testar.sh, subir.sh (deploy)
+docs/         ARQUITETURA.md: filas, editor, banco, logs e deploy por dentro
 ```
 
 ---
