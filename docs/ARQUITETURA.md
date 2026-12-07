@@ -75,6 +75,10 @@ pendente ──► rodando ──► feito (aplica na página/capa/variante/luga
 
 - **Lote** ("Gerar todas"): os itens têm o mesmo `lote`. "Parar" cancela os que não começaram; a imagem que já
   começou termina.
+- **Animação** (`alvo = 'animacao'`, fila `video`): o Seedance (BytePlus, chave da família) faz um vídeo curto sem som
+  a partir da imagem da página. O id da tarefa externa fica em `tarefa_externa` (reiniciar não paga de novo); o
+  trabalhador consulta a cada 10 s, baixa o mp4 e põe na página. A imagem parada fica em `pagina.imagem`
+  ("↩ Voltar para a imagem", animar de novo, e a limpeza não apaga). Falhou: `erro`, sem outra fila.
 - **Desenho do lugar** (`alvo = 'cenario'`): páginas de um lugar com foto esperam o desenho dele no estilo da
   história; o desenho vai como última referência da página.
 - **Chave da página**: cada página tem uma `chave` fixa, para a imagem achar a página mesmo que ela mude de

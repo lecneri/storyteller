@@ -87,6 +87,8 @@ pub async fn limpar(st: &AppState) -> anyhow::Result<(u64, i64)> {
         "WITH usados AS (
             SELECT (pg->'midia'->>'id')::uuid AS id FROM conteudo.historias h, jsonb_array_elements(h.conteudo->'paginas') pg
              WHERE pg->'midia'->>'id' IS NOT NULL
+            UNION SELECT (pg->'imagem'->>'id')::uuid FROM conteudo.historias h, jsonb_array_elements(h.conteudo->'paginas') pg
+             WHERE pg->'imagem'->>'id' IS NOT NULL
             UNION SELECT capa FROM conteudo.historias WHERE capa IS NOT NULL
             UNION SELECT musica FROM conteudo.historias WHERE musica IS NOT NULL
             UNION SELECT (pg->'musica'->>'id')::uuid FROM conteudo.historias h, jsonb_array_elements(h.conteudo->'paginas') pg

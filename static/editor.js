@@ -185,9 +185,7 @@
           onclick: (e) => esperandoDecisao(itemDaPagina(pag)) ? mostrarEscolhaPaga() : gerarPelaApi(pag, e.currentTarget) },
           it ? it.rotulo : '✨ Gerar imagem com IA'); })() : null,
       areaEnvio(pag),
-      pag.midia && pag.midia.tipo.startsWith('image/') ? el('div', { class: 'linha-kit' },
-        el('span', {}, '🎬 Animar esta imagem'),
-        el('button', { type: 'button', class: 'pequeno secundario', onclick: () => copiarTexto(promptAnimacao(pag)) }, '📋 Prompt de animação')) : null);
+      animarUI(pag));
 
     return el('aside', { class: 'lateral' },
       el('strong', {}, '🖼️ Ilustração da página ' + (n + 1)),
@@ -426,6 +424,9 @@
           title: 'Gera com IA a imagem de cada página sem imagem, na fila do servidor (pode fechar a aba)',
           disabled: !!((loteAtual() || {}).ativos && loteAtual().parando),
           onclick: (e) => gerarTodas(e.currentTarget) }, rotuloTodas()) : null,
+        dados.animacao_api && estado.paginas.length ? el('button', { type: 'button', class: 'secundario', 'data-animar-todas': true,
+          title: 'Anima com IA (Seedance) cada página que tem imagem parada: vídeo curto sem som, na fila do servidor',
+          onclick: (e) => animarTodas(e.currentTarget) }, rotuloAnimarTodas()) : null,
         el('button', { type: 'button', class: 'secundario', onclick: gerarNarracao }, '🎙️ Gerar narração')),
         el('button', { type: 'button', class: 'secundario so-celular', 'aria-expanded': String(barraAberta),
           onclick: (e) => { barraAberta = !barraAberta; const b = e.currentTarget.closest('.barra-salvar');
@@ -439,13 +440,13 @@
 
   // ───────────── Partes do editor (editor-falas.js, editor-imagens.js, editor-paineis.js) ─────────────
   // Elas recebem em E o estado e as funções comuns; o que muda de valor (sujo, capa) é lido por E.
-  const E = { L, aviso, cenarios, chaveVoz, copiarTexto, ctxImagem, dados, desenhar, el, estado, lugaresFamilia, miniatura, mudou, nomeVoz, pedidoDaPagina, personagem, personagens, postJson, promptImagem, raiz, rascunho, salvar, vozesSistema,
+  const E = { L, aviso, cenarios, chaveVoz, copiarTexto, ctxImagem, dados, desenhar, el, estado, lugaresFamilia, miniatura, mudou, nomeVoz, pedidoDaPagina, personagem, personagens, postJson, promptImagem, raiz, rascunho, salvar, vozesSistema, promptAnimacao,
     capa: dados.capa || null, get sujo() { return sujo; } };
   const { avatar, nomeDe, seletorQuem, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora } = window.EditorFalas(E);
   Object.assign(E, { avatar, nomeDe, seletorQuem, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora });
   const partesImagens = window.EditorImagens(E);
   Object.assign(E, partesImagens);
-  const { filaImg, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, loteAtual, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao } = partesImagens;
+  const { animarUI, animarTodas, rotuloAnimarTodas, filaImg, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, loteAtual, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao } = partesImagens;
   const { musicaPaginaUI, lugarUI, cenariosUI, lugaresUI, conhecidosUI, secundariosUI, referenciaUI, memoriaUI, ajudaUI, capaUI, musicaUI } = window.EditorPaineis(E);
 
   window.addEventListener('beforeunload', (e) => { if (sujo || rascunho.referencia !== null || rascunho.memoria !== null) { e.preventDefault(); e.returnValue = ''; } });

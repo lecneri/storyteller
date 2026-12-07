@@ -80,6 +80,9 @@ pub struct Pagina {
     /// Imagem, GIF ou vídeo da página (arquivo em midia.arquivos).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midia: Option<MidiaPagina>,
+    /// Imagem parada da página quando `midia` é a animação dela (vídeo do Seedance).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imagem: Option<MidiaPagina>,
     /// Som da animação ligado (padrão: sim).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub som: Option<bool>,

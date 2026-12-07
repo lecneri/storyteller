@@ -121,7 +121,7 @@ pub async fn pedir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, 
     if let Err(r) = da_familia(&st, &s, id).await {
         return r;
     }
-    if fila_imagens::da_historia(&st, s.familia_id, id).await.iter().any(|i| i.ativo() && i.lote.is_some()) {
+    if fila_imagens::da_historia(&st, s.familia_id, id).await.iter().any(|i| i.ativo() && i.lote.is_some() && i.alvo != "animacao") {
         return erro_json("As imagens desta história já estão sendo geradas.");
     }
     let paginas: Vec<PedidoFila> = p
@@ -138,6 +138,73 @@ pub async fn pedir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, 
     pedidos.extend(paginas);
     match fila_imagens::pedir(&st, s.familia_id, &s.familia_slug, pedidos, LOTE).await {
         Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => erro_json(format!("{e:#}")),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PedidoAnimar {
+    /// Páginas (chave) e o movimento de cada uma.
+    paginas: Vec<PaginaAnimar>,
+}
+
+#[derive(Deserialize)]
+pub struct PaginaAnimar {
+    chave: String,
+    prompt: String,
+}
+
+/// Imagem parada de cada página (pela chave), lida da história salva: a guardada (página já animada) ou a mídia, se for imagem.
+fn imagens_das_paginas(conteudo: &serde_json::Value) -> Vec<(String, Uuid)> {
+    conteudo["paginas"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let chave = p["chave"].as_str().filter(|c| !c.is_empty())?;
+            let m = if p["imagem"]["id"].is_string() { &p["imagem"] } else { &p["midia"] };
+            let e_imagem = m["tipo"].as_str().is_some_and(|t| t.starts_with("image/") && t != "image/gif");
+            let id = m["id"].as_str().and_then(|i| i.parse().ok()).filter(|_| e_imagem)?;
+            Some((chave.to_string(), id))
+        })
+        .collect()
+}
+
+/// POST /historias/{id}/animar: põe na fila de vídeos (Seedance) a animação das páginas pedidas.
+pub async fn animar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, Json(p): Json<PedidoAnimar>) -> Response {
+    if let Err(r) = da_familia(&st, &s, id).await {
+        return r;
+    }
+    if crate::seedance::chave(&st, s.familia_id).await.is_none() {
+        return erro_json("Cadastre a chave do Seedance em Família → Chaves para animar as páginas.");
+    }
+    let conteudo: serde_json::Value = match sqlx::query_scalar("SELECT conteudo FROM conteudo.historias WHERE id = $1").bind(id).fetch_one(&st.db).await {
+        Ok(c) => c,
+        Err(e) => return erro_interno(e.into()),
+    };
+    let imagens = imagens_das_paginas(&conteudo);
+    let na_fila: Vec<String> = fila_imagens::da_historia(&st, s.familia_id, id)
+        .await
+        .into_iter()
+        .filter(|i| i.ativo() && i.alvo == "animacao")
+        .filter_map(|i| i.chave)
+        .collect();
+    let pedidos: Vec<PedidoFila> = p
+        .paginas
+        .into_iter()
+        .filter(|x| !na_fila.contains(&x.chave))
+        .filter_map(|x| {
+            let (_, imagem) = imagens.iter().find(|(c, _)| *c == x.chave)?;
+            let prompt: String = x.prompt.trim().chars().take(2000).collect();
+            Some(pedido_pagina(id, "animacao", Some(x.chave), prompt, vec![*imagem], None))
+        })
+        .collect();
+    if pedidos.is_empty() {
+        return erro_json("Nenhuma página com imagem para animar (salve a história e confira se as páginas têm imagem).");
+    }
+    let n = pedidos.len();
+    match fila_imagens::pedir(&st, s.familia_id, &s.familia_slug, pedidos, if n > 1 { LOTE } else { 0 }).await {
+        Ok(ids) => Json(json!({ "ok": true, "ids": ids })).into_response(),
         Err(e) => erro_json(format!("{e:#}")),
     }
 }
@@ -316,5 +383,23 @@ pub async fn definir_fonte(State(st): State<AppState>, s: Sessao, Path(id): Path
     match sqlx::query("UPDATE conteudo.historias SET fonte_imagem = $2 WHERE id = $1").bind(id).bind(&fonte).execute(&st.db).await {
         Ok(_) => Json(json!({ "ok": true, "fonte": fonte })).into_response(),
         Err(e) => erro_interno(e.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn imagem_parada_das_paginas() {
+        let c = serde_json::json!({ "paginas": [
+            { "chave": "a", "midia": { "id": "6f1f0c4e-0000-4000-8000-000000000001", "tipo": "image/png" } },
+            { "chave": "b", "midia": { "id": "6f1f0c4e-0000-4000-8000-000000000002", "tipo": "video/mp4" },
+              "imagem": { "id": "6f1f0c4e-0000-4000-8000-000000000003", "tipo": "image/jpeg" } },
+            { "chave": "c", "midia": { "id": "6f1f0c4e-0000-4000-8000-000000000004", "tipo": "video/mp4" } },
+            { "midia": { "id": "6f1f0c4e-0000-4000-8000-000000000005", "tipo": "image/png" } }
+        ] });
+        let v = super::imagens_das_paginas(&c);
+        let chaves: Vec<&str> = v.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(chaves, vec!["a", "b"]);
+        assert_eq!(v[1].1.to_string(), "6f1f0c4e-0000-4000-8000-000000000003");
     }
 }

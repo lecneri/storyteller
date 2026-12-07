@@ -14,7 +14,7 @@ fn cache() -> &'static RwLock<HashMap<String, String>> {
 }
 
 /// Chaves editáveis pelo site: (chave, secreta?).
-pub const CHAVES: [(&str, bool); 17] = [
+pub const CHAVES: [(&str, bool); 22] = [
     ("KIMI_BASE_URL", false),
     ("KIMI_MODELO", false),
     ("URL_PUBLICA", false),
@@ -25,6 +25,11 @@ pub const CHAVES: [(&str, bool); 17] = [
     ("OPENAI_MODELO_IMAGEM", false),
     ("GEMINI_MODELO_IMAGEM", false),
     ("GEMINI_MODELO_TTS", false),
+    ("SEEDANCE_MODELO", false),
+    ("SEEDANCE_RESOLUCAO", false),
+    ("SEEDANCE_DURACAO", false),
+    ("SEEDANCE_PRECO_SEGUNDO", false),
+    ("SEEDANCE_URL", false),
     ("SMTP_HOST", false),
     ("SMTP_USUARIO", false),
     ("SMTP_REMETENTE", false),

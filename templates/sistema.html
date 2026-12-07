@@ -85,6 +85,11 @@
           <label>OpenAI (imagem) <input name="OPENAI_MODELO_IMAGEM" value="{{ self.cfg("OPENAI_MODELO_IMAGEM") }}" placeholder="gpt-image-1"></label>
           <label>Gemini (imagem) <input name="GEMINI_MODELO_IMAGEM" value="{{ self.cfg("GEMINI_MODELO_IMAGEM") }}" placeholder="gemini-2.5-flash-image"></label>
           <label>Gemini (voz) <input name="GEMINI_MODELO_TTS" value="{{ self.cfg("GEMINI_MODELO_TTS") }}" placeholder="gemini-3.8-flash-tts"></label>
+          <label>Seedance (animar páginas) <input name="SEEDANCE_MODELO" value="{{ self.cfg("SEEDANCE_MODELO") }}" placeholder="dreamina-seedance-2-0-fast-260128"></label>
+          <label>Seedance — resolução <input name="SEEDANCE_RESOLUCAO" value="{{ self.cfg("SEEDANCE_RESOLUCAO") }}" placeholder="480p (ou 720p, 1080p)"></label>
+          <label>Seedance — segundos por página <input name="SEEDANCE_DURACAO" value="{{ self.cfg("SEEDANCE_DURACAO") }}" placeholder="5 (4 a 12)"></label>
+          <label>Seedance — US$ por segundo (só para o aviso) <input name="SEEDANCE_PRECO_SEGUNDO" value="{{ self.cfg("SEEDANCE_PRECO_SEGUNDO") }}" placeholder="0.07"></label>
+          <label>Seedance — endereço da API <input name="SEEDANCE_URL" value="{{ self.cfg("SEEDANCE_URL") }}" placeholder="https://ark.ap-southeast.bytepluses.com/api/v3"></label>
           <label>Kimi (texto) <input name="KIMI_MODELO" value="{{ self.cfg("KIMI_MODELO") }}" placeholder="escolha na chave"></label>
           <label>Kimi — endereço da API <input name="KIMI_BASE_URL" value="{{ self.cfg("KIMI_BASE_URL") }}" placeholder="https://api.moonshot.ai/v1"></label>
         </div>

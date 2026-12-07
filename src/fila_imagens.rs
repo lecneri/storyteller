@@ -61,7 +61,8 @@ async fn escolher_fila(st: &AppState, familia: Uuid, historia: Option<Uuid>) -> 
 /// Põe os pedidos na fila (todos na mesma fila, com o mesmo lote se for mais de um). Devolve os ids.
 pub async fn pedir(st: &AppState, familia: Uuid, familia_slug: &str, pedidos: Vec<Pedido>, prioridade: i32) -> anyhow::Result<Vec<i64>> {
     let Some(primeiro) = pedidos.first() else { return Ok(Vec::new()) };
-    let fila = escolher_fila(st, familia, primeiro.historia).await?;
+    // Animação (vídeo) tem fila própria: um vídeo demorado não segura os desenhos.
+    let fila = if primeiro.alvo == "animacao" { crate::seedance::FILA.to_string() } else { escolher_fila(st, familia, primeiro.historia).await? };
     let lote = (pedidos.len() > 1 || prioridade == LOTE).then(Uuid::new_v4);
     let mut tx = st.db.begin().await?;
     let mut ids = Vec::new();
@@ -152,6 +153,9 @@ pub async fn trabalhador(st: AppState, fila: &'static str) {
 
 async fn executar(st: &AppState, fila: &str, item: Item) {
     tracing::info!("imagem {} ({}) começou na fila {fila}", item.id, item.alvo);
+    if item.alvo == "animacao" {
+        return animar(st, fila, item).await;
+    }
     let mut ids_refs = item.refs.clone();
     // Página de um lugar com desenho próprio nesta história: o desenho (ou, sem ele, a foto do lugar) vai por último.
     if let (Some(h), Some(slug)) = (item.historia_id, item.cenario.as_deref().filter(|_| item.alvo != "cenario")) {
@@ -190,6 +194,44 @@ async fn executar(st: &AppState, fila: &str, item: Item) {
     };
     if let Err(e) = r {
         tracing::error!("fila de imagens: não gravei o item {}: {e}", item.id);
+    }
+}
+
+/// Animação de uma página (Seedance): a primeira referência é a imagem parada; o vídeo vai para a página.
+/// Sem outra fila para tentar: falhou, fica com erro (o vídeo é sempre pago, ninguém troca de fonte sozinho).
+async fn animar(st: &AppState, fila: &str, item: Item) {
+    let r = async {
+        let imagem = *item.refs.first().ok_or_else(|| anyhow::anyhow!("a página não tem imagem para animar"))?;
+        let bytes = crate::seedance::animar(st, item.familia_id, item.id, &item.prompt, imagem).await?;
+        let (tipo, ext) = crate::midia::tipo_midia(&bytes).filter(|(t, _)| t.starts_with("video/")).unwrap_or(("video/mp4", "mp4"));
+        let midia = crate::midia::salvar(st, item.familia_id, &format!("familias/{}/{}", item.familia_slug, item.pasta), &bytes, tipo, ext).await?;
+        aplicar(st, &item, fila, midia, tipo).await?;
+        anyhow::Ok((midia, tipo))
+    }
+    .await;
+    let gravou = match r {
+        Ok((midia, tipo)) => sqlx::query(
+            "UPDATE jobs.imagens SET estado = 'feito', feita_por = $2, midia = $3, midia_tipo = $4, erro = NULL, atualizado_em = now() WHERE id = $1",
+        )
+        .bind(item.id)
+        .bind(fila)
+        .bind(midia)
+        .bind(tipo)
+        .execute(&st.db)
+        .await
+        .map(|_| ()),
+        Err(e) => {
+            tracing::warn!("animação {} falhou: {e:#}", item.id);
+            sqlx::query("UPDATE jobs.imagens SET estado = 'erro', erro = $2, atualizado_em = now() WHERE id = $1")
+                .bind(item.id)
+                .bind(format!("{e:#}"))
+                .execute(&st.db)
+                .await
+                .map(|_| ())
+        }
+    };
+    if let Err(e) = gravou {
+        tracing::error!("fila de vídeos: não gravei o item {}: {e}", item.id);
     }
 }
 
@@ -290,6 +332,9 @@ async fn aplicar(st: &AppState, item: &Item, fila: &str, midia: Uuid, tipo: &str
         ("pagina", Some(h), _) => {
             colocar_na_pagina(st, h, item.chave.as_deref().unwrap_or_default(), midia, tipo).await?;
         }
+        ("animacao", Some(h), _) => {
+            colocar_animacao(st, h, item.chave.as_deref().unwrap_or_default(), midia, tipo).await?;
+        }
         ("capa", Some(h), _) => {
             sqlx::query("UPDATE conteudo.historias SET capa = $2 WHERE id = $1").bind(h).bind(midia).execute(&st.db).await?;
         }
@@ -342,6 +387,10 @@ async fn colocar_na_pagina(st: &AppState, historia: Uuid, chave: &str, midia: Uu
         return Ok(()); // a página foi apagada
     };
     pag["midia"] = json!({ "id": midia, "tipo": tipo });
+    // Imagem nova: a página deixa de ser animada (a imagem parada antiga não vale mais).
+    if let Some(o) = pag.as_object_mut() {
+        o.remove("imagem");
+    }
     sqlx::query("UPDATE conteudo.historias SET conteudo = $2, atualizado_em = now() WHERE id = $1")
         .bind(historia)
         .bind(&conteudo)
@@ -349,6 +398,36 @@ async fn colocar_na_pagina(st: &AppState, historia: Uuid, chave: &str, midia: Uu
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// O vídeo vai para a página; a imagem parada fica guardada em `imagem` (para "voltar para a imagem",
+/// para animar de novo e para a limpeza não apagar).
+async fn colocar_animacao(st: &AppState, historia: Uuid, chave: &str, video: Uuid, tipo: &str) -> anyhow::Result<()> {
+    let mut tx = st.db.begin().await?;
+    let mut conteudo: Value = sqlx::query_scalar("SELECT conteudo FROM conteudo.historias WHERE id = $1 FOR UPDATE")
+        .bind(historia)
+        .fetch_one(&mut *tx)
+        .await?;
+    let Some(pag) = conteudo["paginas"].as_array_mut().and_then(|ps| ps.iter_mut().find(|p| p["chave"] == chave)) else {
+        return Ok(()); // a página foi apagada
+    };
+    animar_pagina(pag, video, tipo);
+    sqlx::query("UPDATE conteudo.historias SET conteudo = $2, atualizado_em = now() WHERE id = $1")
+        .bind(historia)
+        .bind(&conteudo)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Troca a mídia da página pelo vídeo, guardando a imagem parada (a que já estava guardada vale, se a página já era animada).
+fn animar_pagina(pag: &mut Value, video: Uuid, tipo: &str) {
+    let atual_e_imagem = pag["midia"]["tipo"].as_str().is_some_and(|t| t.starts_with("image/"));
+    if atual_e_imagem {
+        pag["imagem"] = pag["midia"].clone();
+    }
+    pag["midia"] = json!({ "id": video, "tipo": tipo });
 }
 
 /// Como um item aparece na tela.
@@ -379,6 +458,7 @@ impl Situacao {
     pub fn rotulo(&self) -> String {
         match self.estado.as_str() {
             "pendente" => format!("⏳ Na fila ({}º)", self.na_frente + 1),
+            "rodando" if self.alvo == "animacao" => "🎬 Animando… (leva alguns minutos)".into(),
             "rodando" => format!("🎨 Desenhando… ({})", crate::imagem::nome_fila(&self.fila)),
             "feito" => "✅ Pronta".into(),
             "cancelado" => "Cancelada".into(),
@@ -491,6 +571,19 @@ pub async fn resumo(st: &AppState) -> Vec<(String, i64, i64)> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn animar_guarda_a_imagem_parada() {
+        let img = json!({ "id": "6f1f0c4e-0000-4000-8000-000000000001", "tipo": "image/png" });
+        let mut pag = json!({ "chave": "a", "midia": img.clone() });
+        let v1 = Uuid::new_v4();
+        animar_pagina(&mut pag, v1, "video/mp4");
+        assert_eq!(pag["midia"]["id"], v1.to_string());
+        assert_eq!(pag["imagem"], img);
+        // Animar de novo: a imagem guardada continua a mesma (não vira o vídeo anterior).
+        animar_pagina(&mut pag, Uuid::new_v4(), "video/mp4");
+        assert_eq!(pag["imagem"], img);
+    }
 
     fn item(estado: &str, na_frente: i64) -> Situacao {
         Situacao {

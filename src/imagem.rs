@@ -155,6 +155,7 @@ pub fn nome_fila(fila: &str) -> &'static str {
         "codex" => "ChatGPT (Codex)",
         "agy" => "Gemini (agy)",
         "api" => "Chave de API",
+        "video" => "Seedance (vídeo)",
         _ => "?",
     }
 }

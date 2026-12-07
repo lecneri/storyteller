@@ -1,7 +1,7 @@
 // Editor: imagens das páginas e da capa (envio, fila de IA, "gerar todas", API paga) e a prévia da mídia.
 // Recebe do editor (editor.js) o estado e as funções comuns em E; a capa escolhida fica em E.capa.
 window.EditorImagens = function (E) {
-  const { el, aviso, dados, raiz, estado, mudou, cenarios, pedidoDaPagina, salvar, desenhar } = E;
+  const { el, aviso, dados, raiz, estado, mudou, cenarios, pedidoDaPagina, salvar, desenhar, copiarTexto, promptAnimacao } = E;
 
   async function enviarArquivo(pag, arquivo) {
     const fd = new FormData();
@@ -12,6 +12,7 @@ window.EditorImagens = function (E) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
       pag.midia = { id: j.id, tipo: j.tipo };
+      delete pag.imagem; // imagem nova: a página deixa de ser animada
       mudou(); desenhar(); await salvar();
       aviso('Mídia recebida e salva ✓');
     } catch (e) {
@@ -60,7 +61,7 @@ window.EditorImagens = function (E) {
   const itemDaCapa = () => filaImg.itens.find((i) => ativo(i) && i.alvo === 'capa');
   // Último lote ("gerar todas"): { total, feitas, falhas, ativos, pendentes }.
   function loteAtual() {
-    const comLote = filaImg.itens.filter((i) => i.lote);
+    const comLote = filaImg.itens.filter((i) => i.lote && i.alvo !== 'animacao');
     if (!comLote.length) return null;
     const lote = comLote[comLote.length - 1].lote;
     const its = comLote.filter((i) => i.lote === lote);
@@ -159,6 +160,13 @@ window.EditorImagens = function (E) {
     });
     const bc = raiz.querySelector('[data-img-capa]');
     if (bc) { const it = itemDaCapa(); bc.disabled = !!it; bc.textContent = it ? it.rotulo : '✨ Gerar capa com IA'; }
+    raiz.querySelectorAll('[data-anim-chave]').forEach((b) => {
+      const pag = estado.paginas.find((p) => p.chave && p.chave === b.dataset.animChave);
+      const it = pag && itemAnimacao(pag);
+      if (it) { b.disabled = true; b.textContent = it.rotulo; }
+    });
+    const ba = raiz.querySelector('[data-animar-todas]');
+    if (ba) { ba.textContent = rotuloAnimarTodas(); ba.disabled = filaImg.itens.some((i) => ativo(i) && i.alvo === 'animacao'); }
     const bt = raiz.querySelector('[data-gerar-todas]');
     if (bt) { bt.textContent = rotuloTodas(); const l = loteAtual(); bt.disabled = !!(l && l.ativos && l.parando); }
     atualizarAvisoPago();
@@ -189,11 +197,21 @@ window.EditorImagens = function (E) {
       if (it.estado === 'feito' && it.midia) {
         if (it.alvo === 'capa') { E.capa = it.midia.id; chegou = true; }
         const pag = it.alvo === 'pagina' && estado.paginas.find((p) => p.chave === it.chave);
-        if (pag && (!pag.midia || pag.midia.id !== it.midia.id)) { pag.midia = it.midia; chegou = true; }
+        if (pag && (!pag.midia || pag.midia.id !== it.midia.id)) { pag.midia = it.midia; delete pag.imagem; chegou = true; }
+        // Animação pronta: o vídeo vai para a página e a imagem parada fica guardada (o servidor fez o mesmo).
+        const anim = it.alvo === 'animacao' && estado.paginas.find((p) => p.chave === it.chave);
+        if (anim && (!anim.midia || anim.midia.id !== it.midia.id)) {
+          if (anim.midia && anim.midia.tipo.startsWith('image/')) anim.imagem = anim.midia;
+          anim.midia = it.midia; chegou = true;
+          if (!it.lote) aviso('Animação pronta ✓', 3000);
+          continue;
+        }
         if (!it.lote) aviso(it.alvo === 'capa' ? 'Capa nova pronta ✓' : it.alvo === 'cenario' ? 'Desenho do lugar pronto ✓' : 'Imagem pronta ✓', 3000);
+      } else if (it.estado === 'erro' && it.alvo === 'animacao') {
+        erros.push('animação: ' + it.erro); chegou = true; // o botão volta a "Animar"
       } else if (it.estado === 'erro' && !it.lote) erros.push(it.erro);
     }
-    if (erros.length) aviso('A imagem não saiu: ' + erros.join('; '), 10000);
+    if (erros.length) aviso('Não saiu: ' + erros.join('; '), 10000);
     const l = loteAtual();
     if (antesLote && antesLote.ativos && l && l.lote === antesLote.lote && !l.ativos) {
       const f = l.falhas.map((x) => x.erro).filter(Boolean);
@@ -254,5 +272,63 @@ window.EditorImagens = function (E) {
     window.Efeitos.aplicar(palco, nome);
   }
 
-  return { filaImg, acompanhados, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, itemDaCapa, loteAtual, pedirImagem, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao };
+  // ───────────── Animar as páginas (vídeo pelo Seedance) ─────────────
+  const itemAnimacao = (pag) => pag.chave ? filaImg.itens.find((i) => ativo(i) && i.alvo === 'animacao' && i.chave === pag.chave) : null;
+  // Imagem parada da página: a guardada (já animada) ou a mídia, se for imagem.
+  const imagemParada = (pag) => pag.imagem || (pag.midia && pag.midia.tipo.startsWith('image/') && pag.midia.tipo !== 'image/gif' ? pag.midia : null);
+  const custoAnimacao = (n) => {
+    const a = dados.animacao_api;
+    return '≈ US$ ' + (n * a.segundos * a.preco_segundo).toFixed(2).replace('.', ',') + ' (' + n + ' × ' + a.segundos + ' s em ' + a.resolucao + ')';
+  };
+  async function pedirAnimacao(paginas) {
+    if (E.sujo && !(await salvar())) throw new Error('a história não salvou');
+    const r = await fetch(location.pathname + '/animar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paginas: paginas.map((p) => ({ chave: p.chave, prompt: promptAnimacao(p) })) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
+    (j.ids || []).forEach((id) => acompanhados.add(id));
+    aviso('Animação na fila: leva alguns minutos (pode fechar a página).', 5000);
+    acompanharImagens();
+  }
+  async function animarPagina(pag, botao) {
+    if (!confirm('Animar esta página com o Seedance? ' + custoAnimacao(1) + '. O vídeo fica no lugar da imagem (dá para voltar).')) return;
+    botao.disabled = true; botao.textContent = '⏳ Pondo na fila…';
+    try {
+      if (!pag.chave) { pag.chave = novaChave(); mudou(); }
+      botao.dataset.animChave = pag.chave;
+      await pedirAnimacao([pag]);
+    } catch (e) { aviso('Não pediu: ' + e.message, 6000); botao.disabled = false; botao.textContent = '🎬 Animar com IA'; }
+  }
+  // "Animar todas": as páginas com imagem parada que ainda não são vídeo.
+  async function animarTodas(botao) {
+    const alvo = estado.paginas.filter((p) => p.midia && p.midia.tipo.startsWith('image/') && p.midia.tipo !== 'image/gif' && !itemAnimacao(p));
+    if (!alvo.length) { aviso('Nenhuma página com imagem parada para animar.', 4000); return; }
+    if (!confirm('Animar ' + alvo.length + ' página(s) com o Seedance? ' + custoAnimacao(alvo.length) + '. Roda no servidor: pode fechar a página.')) return;
+    alvo.forEach((p) => { if (!p.chave) { p.chave = novaChave(); mudou(); } });
+    botao.disabled = true;
+    try { await pedirAnimacao(alvo); botao.textContent = '⏳ Animando…'; }
+    catch (e) { aviso('Não pediu: ' + e.message, 6000); botao.disabled = false; }
+  }
+  function rotuloAnimarTodas() {
+    const n = filaImg.itens.filter((i) => ativo(i) && i.alvo === 'animacao').length;
+    return n ? '⏳ Animando ' + n + ' página(s)…' : '🎬 Animar todas as páginas';
+  }
+  function voltarParaImagem(pag) {
+    if (!pag.imagem) return;
+    pag.midia = pag.imagem; delete pag.imagem; mudou(); desenhar();
+    aviso('A página voltou para a imagem (salve para valer).', 3000);
+  }
+  // Linha "🎬 Animar" da lateral da página: prompt para o Flow, Seedance (com chave) e voltar para a imagem.
+  function animarUI(pag) {
+    if (!imagemParada(pag)) return null;
+    const it = itemAnimacao(pag);
+    return el('div', { class: 'linha-kit' },
+      el('span', {}, pag.imagem ? '🎬 Página animada' : '🎬 Animar esta imagem'),
+      el('button', { type: 'button', class: 'pequeno secundario', onclick: () => copiarTexto(promptAnimacao(pag)) }, '📋 Prompt de animação'),
+      dados.animacao_api ? el('button', { type: 'button', class: 'pequeno', 'data-anim-chave': pag.chave || '', disabled: !!it,
+        onclick: (e) => animarPagina(pag, e.currentTarget) }, it ? it.rotulo : pag.imagem ? '🎬 Animar de novo' : '🎬 Animar com IA') : null,
+      pag.imagem && !it ? el('button', { type: 'button', class: 'pequeno secundario', onclick: () => voltarParaImagem(pag) }, '↩ Voltar para a imagem') : null);
+  }
+
+  return { animarUI, animarTodas, rotuloAnimarTodas, filaImg, acompanhados, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, itemDaCapa, loteAtual, pedirImagem, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao };
 };

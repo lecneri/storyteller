@@ -26,6 +26,7 @@ mod recorte;
 mod partilha;
 mod personagens;
 mod player;
+mod seedance;
 mod segredos;
 mod sistema;
 mod tts;
@@ -115,6 +116,7 @@ async fn main() -> anyhow::Result<()> {
     for fila in imagem::todas_filas() {
         tokio::spawn(fila_imagens::trabalhador(state.clone(), fila));
     }
+    tokio::spawn(fila_imagens::trabalhador(state.clone(), seedance::FILA));
     tokio::spawn(limpeza::agendar(state.clone()));
     let app = Router::new()
         .route("/saude", get(saude))
@@ -186,6 +188,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/historias/{id}/conteudo", post(historias::salvar))
         .route("/historias/{id}/imagens", get(historias::imagens::estado).post(historias::imagens::pedir))
         .route("/historias/{id}/imagens/parar", post(historias::imagens::parar))
+        .route("/historias/{id}/animar", post(historias::imagens::animar))
         .route("/historias/{id}/midia", post(historias::enviar_midia))
         .route("/historias/{id}/capa", post(historias::definir_capa))
         .route("/historias/{id}/imagem-ia", post(historias::imagens::pedir_uma))
