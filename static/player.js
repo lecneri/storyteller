@@ -352,5 +352,23 @@
     else if (e.key === ' ') { e.preventDefault(); narrando ? pausar() : narrar(); }
   });
 
+  // ───────────── tela acesa durante a leitura ─────────────
+  // O celular não apaga a tela enquanto a história está aberta (Wake Lock; precisa de https).
+  // O navegador solta a trava quando a aba sai da frente: pega de novo ao voltar.
+  // Depois de 20 min sem tocar em nada, solta (criança dormiu, celular esquecido).
+  let trava = null, ultimoToque = Date.now();
+  async function manterAcesa() {
+    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || trava) return;
+    try { trava = await navigator.wakeLock.request('screen'); trava.addEventListener('release', () => { trava = null; }); }
+    catch (_) { /* sem permissão ou sem bateria: segue normal */ }
+  }
+  const mexeu = () => { ultimoToque = Date.now(); manterAcesa(); };
+  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, mexeu, { passive: true }));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') manterAcesa(); });
+  setInterval(() => {
+    if (trava && !narrando && Date.now() - ultimoToque > 20 * 60 * 1000) { trava.release().catch(() => {}); trava = null; }
+  }, 60 * 1000);
+  manterAcesa();
+
   desenhar();
 })();
