@@ -84,6 +84,7 @@
           <label>OpenAI (texto) <input name="OPENAI_MODELO" value="{{ self.cfg("OPENAI_MODELO") }}" placeholder="gpt-4.1-mini"></label>
           <label>OpenAI (imagem) <input name="OPENAI_MODELO_IMAGEM" value="{{ self.cfg("OPENAI_MODELO_IMAGEM") }}" placeholder="gpt-image-1"></label>
           <label>Gemini (imagem) <input name="GEMINI_MODELO_IMAGEM" value="{{ self.cfg("GEMINI_MODELO_IMAGEM") }}" placeholder="gemini-2.5-flash-image"></label>
+          <label>Gemini (voz) <input name="GEMINI_MODELO_TTS" value="{{ self.cfg("GEMINI_MODELO_TTS") }}" placeholder="gemini-3.8-flash-tts"></label>
           <label>Kimi (texto) <input name="KIMI_MODELO" value="{{ self.cfg("KIMI_MODELO") }}" placeholder="escolha na chave"></label>
           <label>Kimi — endereço da API <input name="KIMI_BASE_URL" value="{{ self.cfg("KIMI_BASE_URL") }}" placeholder="https://api.moonshot.ai/v1"></label>
         </div>
@@ -102,6 +103,23 @@
         <button type="submit" class="secundario" formaction="/sistema/email-teste">✉️ Enviar e-mail de teste</button>
       </div>
     </form>
+  </section>
+
+  <section class="cartao largo" id="voz-teste">
+    <h2>🎧 Testar voz do Gemini</h2>
+    <p class="suave">Ouça como a narração ficaria com as vozes do Gemini (usa a chave do Gemini da família ou a do sistema).
+      O estilo é escrito como uma direção: “Conte como para uma criança de 5 anos, devagar e com carinho”.</p>
+    <div class="grade-form">
+      <label class="inteiro">Texto <textarea data-voz-texto rows="4">Era uma vez um menino chamado Pedro, que adorava explorar o parque. — Olha! Um monstro comilão! — gritou Pedro, com os olhos arregalados.</textarea></label>
+      <label>Voz <input data-voz-nome list="vozes-gemini" value="Puck" autocomplete="off">
+        <datalist id="vozes-gemini">{% for (v, jeito) in crate::voz_gemini::VOZES %}<option value="{{ v }}">{{ jeito }}</option>{% endfor %}</datalist></label>
+      <label>Estilo <input data-voz-estilo value="Conte como um contador de histórias para uma criança de 5 anos, animado e com emoção" autocomplete="off"></label>
+    </div>
+    <div class="linha">
+      <button type="button" data-voz-ouvir>🎧 Ouvir</button>
+      <small class="suave" data-voz-status></small>
+    </div>
+    <audio data-voz-audio controls hidden></audio>
   </section>
 
   {% let escopo = "sistema" %}{% let acao_chaves = "/sistema/chaves" %}

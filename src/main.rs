@@ -31,6 +31,7 @@ mod sistema;
 mod tts;
 mod util;
 mod video;
+mod voz_gemini;
 mod web;
 
 use std::{net::SocketAddr, path::PathBuf};
@@ -246,6 +247,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/chaves/{escopo}/{provedor}/testar", post(chaves::testar))
         .route("/sistema/limpar", post(sistema::limpar_agora))
         .route("/sistema/email-teste", post(sistema::email_teste))
+        .route("/sistema/voz-teste", post(voz_gemini::testar))
         .route("/sistema/cli/{nome}/testar", post(sistema::cli_testar))
         .route("/vozes", get(narracao::vozes))
         .route("/tts/previa", post(narracao::previa))
