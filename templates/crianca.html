@@ -19,7 +19,7 @@
       <h2>{{ e.nome }}</h2>
       <div class="prateleira grande">
         {% for h in e.lista() %}
-        <a class="livro" href="/ler/{{ h.id }}">
+        <a class="livro" href="/ler/{{ h.id }}?estante={{ e.id }}">
           {% if let Some(c) = h.capa %}<img src="/midia/{{ c }}" alt="">{% else %}<div class="capa-vazia">📖</div>{% endif %}
           <strong>{{ h.titulo }}</strong>
         </a>

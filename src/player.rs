@@ -2,12 +2,13 @@
 
 use askama::Template;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     response::{IntoResponse, Redirect, Response},
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::util::OuPadrao;
 use crate::{
     auth::Sessao,
     historias::Conteudo,
@@ -184,18 +185,106 @@ pub struct PaginaPlayer {
     pub voltar: String,
 }
 
+#[derive(serde::Deserialize)]
+pub struct LerQuery {
+    /// Estante por onde a história foi aberta (a sequência "anterior / próxima" segue ela).
+    estante: Option<Uuid>,
+}
+
+/// Posição da história na lista da estante: (anterior, próxima).
+fn vizinhas_na_lista(lista: &[Uuid], atual: Uuid) -> (Option<usize>, Option<usize>) {
+    match lista.iter().position(|h| *h == atual) {
+        Some(i) => (i.checked_sub(1), Some(i + 1).filter(|&j| j < lista.len())),
+        None => (None, None),
+    }
+}
+
+/// Anterior e próxima na estante: a pedida (se a história está nela) ou a principal da história.
+/// Só estantes da família; no modo leitura, só as que a criança vê. Histórias sem páginas ficam de fora.
+async fn vizinhas(st: &AppState, s: &Sessao, historia: Uuid, pedida: Option<Uuid>) -> Value {
+    let principal: Option<Uuid> = sqlx::query_scalar("SELECT estante_principal FROM conteudo.historias WHERE id = $1")
+        .bind(historia)
+        .fetch_optional(&st.db)
+        .await
+        .ou_padrao("player::vizinhas")
+        .flatten();
+    let visiveis = match &s.leitor {
+        Some((leitor, _)) => crate::crianca::estantes_visiveis(st, *leitor).await,
+        None => None,
+    };
+    for estante in [pedida, principal].into_iter().flatten() {
+        let dados: Option<(String, String)> = sqlx::query_as(
+            "SELECT e.slug, e.nome FROM conteudo.estantes e JOIN conteudo.estante_historias eh ON eh.estante_id = e.id
+              WHERE e.id = $1 AND e.familia_id = $2 AND eh.historia_id = $3",
+        )
+        .bind(estante)
+        .bind(s.familia_id)
+        .bind(historia)
+        .fetch_optional(&st.db)
+        .await
+        .ou_padrao("player::vizinhas");
+        let Some((slug, nome)) = dados else { continue };
+        if visiveis.as_ref().is_some_and(|v| !v.contains(&slug)) {
+            continue;
+        }
+        let lista: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT h.id, h.titulo, COALESCE(h.capa::text,
+                    (SELECT pg->'midia'->>'id' FROM jsonb_array_elements(h.conteudo->'paginas') pg
+                      WHERE pg->'midia'->>'tipo' LIKE 'image/%' LIMIT 1))
+               FROM conteudo.estante_historias eh JOIN conteudo.historias h ON h.id = eh.historia_id
+              WHERE eh.estante_id = $1 AND (h.id = $2 OR jsonb_array_length(COALESCE(h.conteudo->'paginas', '[]')) > 0)
+              ORDER BY eh.ordem, h.criado_em",
+        )
+        .bind(estante)
+        .bind(historia)
+        .fetch_all(&st.db)
+        .await
+        .ou_padrao("player::vizinhas");
+        let ids: Vec<Uuid> = lista.iter().map(|(id, _, _)| *id).collect();
+        let (antes, depois) = vizinhas_na_lista(&ids, historia);
+        let item = |i: Option<usize>| {
+            i.map(|i| {
+                let (id, titulo, capa) = &lista[i];
+                json!({ "id": id, "titulo": titulo, "capa": capa.as_ref().map(|c| format!("/midia/{c}")) })
+            })
+        };
+        return json!({ "estante": estante, "nome": nome, "anterior": item(antes), "proxima": item(depois) });
+    }
+    Value::Null
+}
+
 /// GET /ler/{id}
-pub async fn ler(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) -> Response {
+pub async fn ler(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, Query(q): Query<LerQuery>) -> Response {
     if !crate::partilha::pode_ler_historia(&st, s.familia_id, id).await {
         return Redirect::to("/").into_response();
     }
     match manifest(&st, id, s.familia_id).await {
-        Ok(Some((titulo, dados))) => render(PaginaPlayer {
+        Ok(Some((titulo, mut dados))) => render(PaginaPlayer {
             titulo,
-            dados: dados.to_string().replace("</", "<\\/"),
+            dados: {
+                dados["vizinhas"] = vizinhas(&st, &s, id, q.estante).await;
+                dados.to_string().replace("</", "<\\/")
+            },
             voltar: if s.leitor.is_some() { "/crianca".into() } else { "/".into() },
         }),
         Ok(None) => Redirect::to("/").into_response(),
         Err(e) => erro_interno(e),
+    }
+}
+
+#[cfg(test)]
+mod tests_vizinhas {
+    use super::vizinhas_na_lista;
+    use uuid::Uuid;
+
+    #[test]
+    fn anterior_e_proxima_na_estante() {
+        let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let lista = [a, b, c];
+        assert_eq!(vizinhas_na_lista(&lista, a), (None, Some(1)));
+        assert_eq!(vizinhas_na_lista(&lista, b), (Some(0), Some(2)));
+        assert_eq!(vizinhas_na_lista(&lista, c), (Some(1), None));
+        assert_eq!(vizinhas_na_lista(&[a], a), (None, None));
+        assert_eq!(vizinhas_na_lista(&lista, Uuid::new_v4()), (None, None));
     }
 }

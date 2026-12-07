@@ -65,19 +65,21 @@ struct PaginaCrianca {
     estantes: Vec<estantes::EstanteResumo>,
 }
 
+/// Estantes (slugs) que este leitor vê; sem configuração (None) = todas.
+pub async fn estantes_visiveis(st: &AppState, leitor: Uuid) -> Option<Vec<String>> {
+    let perfil: serde_json::Value = sqlx::query_scalar("SELECT perfil FROM acesso.leitores WHERE id = $1")
+        .bind(leitor)
+        .fetch_one(&st.db)
+        .await
+        .ou_padrao("crianca::estantes_visiveis");
+    perfil["estantes"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+}
+
 pub async fn inicio(State(st): State<AppState>, s: Sessao) -> Response {
     let Some((leitor_id, nome)) = s.leitor.clone() else {
         return Redirect::to("/").into_response();
     };
-    let perfil: serde_json::Value = sqlx::query_scalar("SELECT perfil FROM acesso.leitores WHERE id = $1")
-        .bind(leitor_id)
-        .fetch_one(&st.db)
-        .await
-        .ou_padrao("crianca::inicio");
-    // Estantes visíveis para este leitor (sem configuração = todas).
-    let visiveis: Option<Vec<String>> = perfil["estantes"]
-        .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect());
+    let visiveis = estantes_visiveis(&st, leitor_id).await;
     match estantes::estantes_da_familia(&st, s.familia_id).await {
         Ok(lista) => render(PaginaCrianca {
             nome,

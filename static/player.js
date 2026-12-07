@@ -119,6 +119,17 @@
       fala ? el('span', { class: 'quem' }, b.nome) : null,
       palavrasUI((fala ? '— ' : '') + b.texto));
   }
+  // Anterior / próxima da estante (pela estante em que a história foi aberta, ou a principal dela).
+  function vizinhasUI() {
+    const v = dados.vizinhas;
+    if (!v || (!v.anterior && !v.proxima)) return null;
+    const livro = (h, rotulo) => el('a', { class: 'livro-vizinho', href: '/ler/' + h.id + '?estante=' + v.estante, title: h.titulo },
+      h.capa ? el('img', { src: h.capa, alt: '' }) : el('div', { class: 'capa-vazia' }, '📖'),
+      el('span', {}, el('small', {}, rotulo), el('strong', {}, h.titulo)));
+    return el('div', { class: 'vizinhas' },
+      v.anterior ? livro(v.anterior, '◀ Anterior') : el('span'),
+      v.proxima ? livro(v.proxima, 'Próxima ▶') : el('span'));
+  }
   function spreadUI() {
     if (pos === 0) {
       return el('div', { class: 'spread capa' },
@@ -128,6 +139,7 @@
     if (pos > total) {
       return el('div', { class: 'spread' },
         el('div', { class: 'fim' }, el('div', {}, 'Fim! 🌟',
+          vizinhasUI(),
           el('div', { class: 'linha', style: 'justify-content:center;margin-top:16px' },
             el('button', { type: 'button', onclick: () => irPara(0) }, '↺ Ler de novo'),
             raiz.dataset.voltar !== 'about:blank'
