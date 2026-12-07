@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::{segredos, util::OuPadrao, AppState};
 
 /// Fila (trabalhador) dos vídeos: separada das imagens, para um vídeo demorado não segurar os desenhos.
-pub const FILA: &str = "video";
+pub const FILA: &str = "seedance";
 
 const BASE_PADRAO: &str = "https://ark.ap-southeast.bytepluses.com/api/v3";
 const MODELO_PADRAO: &str = "dreamina-seedance-2-0-fast-260128";
@@ -39,6 +39,20 @@ pub fn ajustes() -> Ajustes {
         duracao: crate::config::get_ou("SEEDANCE_DURACAO", "5").parse::<u32>().unwrap_or(5).clamp(4, 12),
         preco_segundo: crate::config::get_ou("SEEDANCE_PRECO_SEGUNDO", "0.07").replace(',', ".").parse().unwrap_or(0.07),
     }
+}
+
+/// Motores de animação que a família pode usar agora, para o editor: id (= fila), nome, segundos, resolução e preço.
+pub async fn motores(st: &AppState, familia: Uuid) -> Vec<Value> {
+    let mut v = Vec::new();
+    if crate::voz_gemini::chave(st, familia).await.is_some() {
+        let a = crate::omni::ajustes();
+        v.push(json!({ "id": crate::omni::FILA, "nome": "Gemini Omni", "segundos": a.duracao, "resolucao": a.resolucao, "preco_segundo": a.preco_segundo }));
+    }
+    if chave(st, familia).await.is_some() {
+        let a = ajustes();
+        v.push(json!({ "id": FILA, "nome": "Seedance", "segundos": a.duracao, "resolucao": a.resolucao, "preco_segundo": a.preco_segundo }));
+    }
+    v
 }
 
 /// Chave do Seedance da família (Família → Chaves). Vídeo é sempre pago: só com chave da própria família.

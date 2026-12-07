@@ -60,9 +60,23 @@ async fn escolher_fila(st: &AppState, familia: Uuid, historia: Option<Uuid>) -> 
 
 /// Põe os pedidos na fila (todos na mesma fila, com o mesmo lote se for mais de um). Devolve os ids.
 pub async fn pedir(st: &AppState, familia: Uuid, familia_slug: &str, pedidos: Vec<Pedido>, prioridade: i32) -> anyhow::Result<Vec<i64>> {
+    pedir_em(st, familia, familia_slug, pedidos, prioridade, None).await
+}
+
+/// Como `pedir`, numa fila escolhida (a animação vai na fila do motor de vídeo: um vídeo demorado não segura os desenhos).
+pub async fn pedir_em(
+    st: &AppState,
+    familia: Uuid,
+    familia_slug: &str,
+    pedidos: Vec<Pedido>,
+    prioridade: i32,
+    fila: Option<&str>,
+) -> anyhow::Result<Vec<i64>> {
     let Some(primeiro) = pedidos.first() else { return Ok(Vec::new()) };
-    // Animação (vídeo) tem fila própria: um vídeo demorado não segura os desenhos.
-    let fila = if primeiro.alvo == "animacao" { crate::seedance::FILA.to_string() } else { escolher_fila(st, familia, primeiro.historia).await? };
+    let fila = match fila {
+        Some(f) => f.to_string(),
+        None => escolher_fila(st, familia, primeiro.historia).await?,
+    };
     let lote = (pedidos.len() > 1 || prioridade == LOTE).then(Uuid::new_v4);
     let mut tx = st.db.begin().await?;
     let mut ids = Vec::new();
@@ -197,12 +211,15 @@ async fn executar(st: &AppState, fila: &str, item: Item) {
     }
 }
 
-/// Animação de uma página (Seedance): a primeira referência é a imagem parada; o vídeo vai para a página.
+/// Animação de uma página (Seedance ou Gemini Omni, pela fila): a primeira referência é a imagem parada; o vídeo vai para a página.
 /// Sem outra fila para tentar: falhou, fica com erro (o vídeo é sempre pago, ninguém troca de fonte sozinho).
 async fn animar(st: &AppState, fila: &str, item: Item) {
     let r = async {
         let imagem = *item.refs.first().ok_or_else(|| anyhow::anyhow!("a página não tem imagem para animar"))?;
-        let bytes = crate::seedance::animar(st, item.familia_id, item.id, &item.prompt, imagem).await?;
+        let bytes = match fila {
+            crate::omni::FILA => crate::omni::animar(st, item.familia_id, &item.prompt, imagem).await?,
+            _ => crate::seedance::animar(st, item.familia_id, item.id, &item.prompt, imagem).await?,
+        };
         let (tipo, ext) = crate::midia::tipo_midia(&bytes).filter(|(t, _)| t.starts_with("video/")).unwrap_or(("video/mp4", "mp4"));
         let midia = crate::midia::salvar(st, item.familia_id, &format!("familias/{}/{}", item.familia_slug, item.pasta), &bytes, tipo, ext).await?;
         aplicar(st, &item, fila, midia, tipo).await?;

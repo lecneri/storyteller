@@ -276,14 +276,25 @@ window.EditorImagens = function (E) {
   const itemAnimacao = (pag) => pag.chave ? filaImg.itens.find((i) => ativo(i) && i.alvo === 'animacao' && i.chave === pag.chave) : null;
   // Imagem parada da página: a guardada (já animada) ou a mídia, se for imagem.
   const imagemParada = (pag) => pag.imagem || (pag.midia && pag.midia.tipo.startsWith('image/') && pag.midia.tipo !== 'image/gif' ? pag.midia : null);
+  // Motores de vídeo com chave (Gemini Omni, Seedance); o escolhido fica guardado neste aparelho.
+  const motores = dados.animacao_motores || [];
+  const motorAnim = () => motores.find((m) => m.id === localStorage.getItem('motor-animacao')) || motores[0];
   const custoAnimacao = (n) => {
-    const a = dados.animacao_api;
-    return '≈ US$ ' + (n * a.segundos * a.preco_segundo).toFixed(2).replace('.', ',') + ' (' + n + ' × ' + a.segundos + ' s em ' + a.resolucao + ')';
+    const a = motorAnim();
+    return a.nome + ': ≈ US$ ' + (n * a.segundos * a.preco_segundo).toFixed(2).replace('.', ',') + ' (' + n + ' × ' + a.segundos + ' s em ' + a.resolucao + ')';
   };
+  function escolhaMotor() {
+    if (motores.length < 2) return null;
+    const s = el('select', { title: 'Qual IA anima (vale para "Animar todas" também)',
+      onchange: () => { localStorage.setItem('motor-animacao', s.value); desenhar(); } },
+      ...motores.map((m) => el('option', { value: m.id }, m.nome + ' (≈ US$ ' + (m.segundos * m.preco_segundo).toFixed(2).replace('.', ',') + ')')));
+    s.value = motorAnim().id;
+    return s;
+  }
   async function pedirAnimacao(paginas) {
     if (E.sujo && !(await salvar())) throw new Error('a história não salvou');
     const r = await fetch(location.pathname + '/animar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paginas: paginas.map((p) => ({ chave: p.chave, prompt: promptAnimacao(p) })) }) });
+      body: JSON.stringify({ motor: motorAnim().id, paginas: paginas.map((p) => ({ chave: p.chave, prompt: promptAnimacao(p) })) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
     (j.ids || []).forEach((id) => acompanhados.add(id));
@@ -291,7 +302,7 @@ window.EditorImagens = function (E) {
     acompanharImagens();
   }
   async function animarPagina(pag, botao) {
-    if (!confirm('Animar esta página com o Seedance? ' + custoAnimacao(1) + '. O vídeo fica no lugar da imagem (dá para voltar).')) return;
+    if (!confirm('Animar esta página? ' + custoAnimacao(1) + '. O vídeo fica no lugar da imagem (dá para voltar).')) return;
     botao.disabled = true; botao.textContent = '⏳ Pondo na fila…';
     try {
       if (!pag.chave) { pag.chave = novaChave(); mudou(); }
@@ -303,7 +314,7 @@ window.EditorImagens = function (E) {
   async function animarTodas(botao) {
     const alvo = estado.paginas.filter((p) => p.midia && p.midia.tipo.startsWith('image/') && p.midia.tipo !== 'image/gif' && !itemAnimacao(p));
     if (!alvo.length) { aviso('Nenhuma página com imagem parada para animar.', 4000); return; }
-    if (!confirm('Animar ' + alvo.length + ' página(s) com o Seedance? ' + custoAnimacao(alvo.length) + '. Roda no servidor: pode fechar a página.')) return;
+    if (!confirm('Animar ' + alvo.length + ' página(s)? ' + custoAnimacao(alvo.length) + '. Roda no servidor: pode fechar a página.')) return;
     alvo.forEach((p) => { if (!p.chave) { p.chave = novaChave(); mudou(); } });
     botao.disabled = true;
     try { await pedirAnimacao(alvo); botao.textContent = '⏳ Animando…'; }
@@ -325,7 +336,8 @@ window.EditorImagens = function (E) {
     return el('div', { class: 'linha-kit' },
       el('span', {}, pag.imagem ? '🎬 Página animada' : '🎬 Animar esta imagem'),
       el('button', { type: 'button', class: 'pequeno secundario', onclick: () => copiarTexto(promptAnimacao(pag)) }, '📋 Prompt de animação'),
-      dados.animacao_api ? el('button', { type: 'button', class: 'pequeno', 'data-anim-chave': pag.chave || '', disabled: !!it,
+      motores.length && !it ? escolhaMotor() : null,
+      motores.length ? el('button', { type: 'button', class: 'pequeno', 'data-anim-chave': pag.chave || '', disabled: !!it,
         onclick: (e) => animarPagina(pag, e.currentTarget) }, it ? it.rotulo : pag.imagem ? '🎬 Animar de novo' : '🎬 Animar com IA') : null,
       pag.imagem && !it ? el('button', { type: 'button', class: 'pequeno secundario', onclick: () => voltarParaImagem(pag) }, '↩ Voltar para a imagem') : null);
   }

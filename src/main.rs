@@ -26,6 +26,7 @@ mod recorte;
 mod partilha;
 mod personagens;
 mod player;
+mod omni;
 mod seedance;
 mod segredos;
 mod sistema;
@@ -117,6 +118,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(fila_imagens::trabalhador(state.clone(), fila));
     }
     tokio::spawn(fila_imagens::trabalhador(state.clone(), seedance::FILA));
+    tokio::spawn(fila_imagens::trabalhador(state.clone(), omni::FILA));
     tokio::spawn(limpeza::agendar(state.clone()));
     let app = Router::new()
         .route("/saude", get(saude))

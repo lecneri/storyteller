@@ -146,6 +146,9 @@ pub async fn pedir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, 
 pub struct PedidoAnimar {
     /// Páginas (chave) e o movimento de cada uma.
     paginas: Vec<PaginaAnimar>,
+    /// Fila do motor: "omni" (Gemini Omni) ou "seedance".
+    #[serde(default)]
+    motor: String,
 }
 
 #[derive(Deserialize)]
@@ -175,9 +178,10 @@ pub async fn animar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>,
     if let Err(r) = da_familia(&st, &s, id).await {
         return r;
     }
-    if crate::seedance::chave(&st, s.familia_id).await.is_none() {
-        return erro_json("Cadastre a chave do Seedance em Família → Chaves para animar as páginas.");
-    }
+    let motores = crate::seedance::motores(&st, s.familia_id).await;
+    let Some(motor) = motores.iter().filter_map(|m| m["id"].as_str()).find(|m| *m == p.motor).map(str::to_string) else {
+        return erro_json("Para animar, cadastre em Família → Chaves a chave do Gemini (pago) ou do Seedance.");
+    };
     let conteudo: serde_json::Value = match sqlx::query_scalar("SELECT conteudo FROM conteudo.historias WHERE id = $1").bind(id).fetch_one(&st.db).await {
         Ok(c) => c,
         Err(e) => return erro_interno(e.into()),
@@ -203,7 +207,7 @@ pub async fn animar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>,
         return erro_json("Nenhuma página com imagem para animar (salve a história e confira se as páginas têm imagem).");
     }
     let n = pedidos.len();
-    match fila_imagens::pedir(&st, s.familia_id, &s.familia_slug, pedidos, if n > 1 { LOTE } else { 0 }).await {
+    match fila_imagens::pedir_em(&st, s.familia_id, &s.familia_slug, pedidos, if n > 1 { LOTE } else { 0 }, Some(&motor)).await {
         Ok(ids) => Json(json!({ "ok": true, "ids": ids })).into_response(),
         Err(e) => erro_json(format!("{e:#}")),
     }

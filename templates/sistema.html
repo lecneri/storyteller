@@ -85,6 +85,9 @@
           <label>OpenAI (imagem) <input name="OPENAI_MODELO_IMAGEM" value="{{ self.cfg("OPENAI_MODELO_IMAGEM") }}" placeholder="gpt-image-1"></label>
           <label>Gemini (imagem) <input name="GEMINI_MODELO_IMAGEM" value="{{ self.cfg("GEMINI_MODELO_IMAGEM") }}" placeholder="gemini-2.5-flash-image"></label>
           <label>Gemini (voz) <input name="GEMINI_MODELO_TTS" value="{{ self.cfg("GEMINI_MODELO_TTS") }}" placeholder="gemini-3.8-flash-tts"></label>
+          <label>Gemini Omni (animar páginas) <input name="OMNI_MODELO" value="{{ self.cfg("OMNI_MODELO") }}" placeholder="gemini-omni-1.2-flash"></label>
+          <label>Omni — resolução <input name="OMNI_RESOLUCAO" value="{{ self.cfg("OMNI_RESOLUCAO") }}" placeholder="720p (ou 360p, 1080p)"></label>
+          <label>Omni — segundos por página <input name="OMNI_DURACAO" value="{{ self.cfg("OMNI_DURACAO") }}" placeholder="5 (3 a 15)"></label>
           <label>Seedance (animar páginas) <input name="SEEDANCE_MODELO" value="{{ self.cfg("SEEDANCE_MODELO") }}" placeholder="dreamina-seedance-2-0-fast-260128"></label>
           <label>Seedance — resolução <input name="SEEDANCE_RESOLUCAO" value="{{ self.cfg("SEEDANCE_RESOLUCAO") }}" placeholder="480p (ou 720p, 1080p)"></label>
           <label>Seedance — segundos por página <input name="SEEDANCE_DURACAO" value="{{ self.cfg("SEEDANCE_DURACAO") }}" placeholder="5 (4 a 12)"></label>

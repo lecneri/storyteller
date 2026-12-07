@@ -71,7 +71,7 @@ fn taxa_do_tipo(tipo: &str) -> u32 {
 }
 
 /// Chave do Gemini: a da família; sem ela, a do sistema.
-async fn chave(st: &AppState, familia: Uuid) -> Option<String> {
+pub async fn chave(st: &AppState, familia: Uuid) -> Option<String> {
     let linhas: Vec<(Vec<u8>,)> = sqlx::query_as(
         "SELECT cifrada FROM ia.chaves WHERE provedor = 'gemini' AND (familia_id = $1 OR familia_id IS NULL)
           ORDER BY familia_id NULLS LAST",

@@ -16,7 +16,7 @@ Foi feito para famílias: cada uma tem os próprios personagens, estantes e hist
 - **Editor de blocos:** narrador e falas de cada personagem, páginas inseridas em qualquer posição e tudo editável. Também dá para criar a história à mão, sem IA.
 - **Kit da imagem** em cada página: prompt pronto, referências dos personagens para copiar e colar no ChatGPT/Gemini, e uma área para arrastar o resultado (imagem, GIF ou vídeo).
 - **Imagens pela fila do servidor:** "Gerar imagem" ou "Gerar todas" usam as assinaturas (Gemini/agy, ChatGPT/Codex) e, se elas falharem, perguntam antes de usar a API paga. Pode fechar a página: a imagem entra no livro quando ficar pronta.
-- **Animar páginas (Seedance):** com a chave da BytePlus em Família → Chaves, "🎬 Animar com IA" (ou "Animar todas") transforma a imagem da página num vídeo curto sem som, com o custo estimado antes de pedir. Dá para voltar para a imagem.
+- **Animar páginas (Gemini Omni ou Seedance):** com a chave paga do Gemini ou a da BytePlus em Família → Chaves, "🎬 Animar com IA" (ou "Animar todas") transforma a imagem da página num vídeo curto sem som, com o custo estimado antes de pedir. Dá para voltar para a imagem.
 - **Continuar uma série:** a caixa "Continua da última história" cita a anterior com `#`; os personagens dela entram na nova (mesma variante, mesma aparência).
 - **Música de fundo** do livro e por página (trocar, voltar, silêncio).
 

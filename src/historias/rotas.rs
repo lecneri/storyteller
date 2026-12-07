@@ -324,13 +324,8 @@ pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) 
         "musicas_modelo": crate::musica::modelos(&st).await.ou_padrao("historias::rotas::abrir"),
         "climas": crate::musica::CLIMAS.iter().map(|(id, n)| json!({ "id": id, "nome": n })).collect::<Vec<_>>(),
         "imagem_api": crate::imagem::disponivel(&st, s.familia_id).await,
-        // Animar páginas (Seedance): só com a chave da família; duração e preço para o aviso antes de pedir.
-        "animacao_api": if crate::seedance::chave(&st, s.familia_id).await.is_some() {
-            let a = crate::seedance::ajustes();
-            json!({ "segundos": a.duracao, "resolucao": a.resolucao, "preco_segundo": a.preco_segundo })
-        } else {
-            serde_json::Value::Null
-        },
+        // Animar páginas (vídeo): os motores com chave (Gemini Omni, Seedance), com segundos e preço para o aviso.
+        "animacao_motores": crate::seedance::motores(&st, s.familia_id).await,
     });
     // JSON dentro de <script>: impede que um texto "</script>" feche a tag.
     let dados = dados.to_string().replace("</", "<\\/");
