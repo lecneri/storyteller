@@ -81,18 +81,27 @@ pub fn voz_direta(chave: &str) -> Option<Voz> {
     let id = partes.next()?;
     let tom = partes.next().and_then(|t| t.parse().ok()).unwrap_or(0);
     let vel = partes.next().and_then(|t| t.parse().ok()).unwrap_or(0);
+    // Voz do Gemini: "voz:gemini:Kore".
+    if let Some(g) = id.strip_prefix("gemini:") {
+        let v = Voz { motor: "gemini".into(), id: g.into(), tom: 0, velocidade: 0, nome: String::new(), reserva: String::new() };
+        return crate::voz_gemini::valida(g).then(|| v.validada());
+    }
     VOZES.iter().any(|(v, _)| *v == id).then(|| Voz::nova(id, tom, vel).validada())
 }
 
 /// Nome curto de uma voz do sistema ("Guy · homem, animado" → "Guy").
 pub fn nome_voz(id: &str) -> String {
+    if let Some(g) = id.strip_prefix("gemini:") {
+        return g.to_string();
+    }
     VOZES.iter().find(|(v, _)| *v == id).map(|(_, n)| n.split(" · ").next().unwrap_or(n).to_string()).unwrap_or_default()
 }
 
 /// Voz genérica (links públicos) de um trecho: `chave` é "narrador", o slug ou "slug+voz-extra".
 pub fn voz_generica(chave: &str, tipo: &str) -> Voz {
     if let Some(v) = voz_direta(chave) {
-        v
+        // Links públicos não gastam a chave paga: voz do Gemini vira a grátis equivalente.
+        if v.motor == "gemini" { v.de_reserva() } else { v }
     } else if chave == "narrador" || tipo.is_empty() || tipo == "narrador" {
         narrador_padrao()
     } else if separar(chave).1.is_some() {
@@ -137,6 +146,14 @@ impl Voz {
     }
     /// Garante valores aceitos (voz conhecida e ajustes dentro dos limites).
     pub fn validada(mut self) -> Self {
+        if self.motor == "gemini" && crate::voz_gemini::valida(&self.id) {
+            self.nome = self.id.clone();
+            self.reserva = if crate::voz_gemini::feminina(&self.id) { "pt-BR-ThalitaMultilingualNeural" } else { "pt-BR-AntonioNeural" }.into();
+            // O Gemini não muda tom nem velocidade (o jeito de falar vem do estilo).
+            self.tom = 0;
+            self.velocidade = 0;
+            return self;
+        }
         if self.motor == "eleven" && crate::elevenlabs::id_valido(&self.id) {
             self.nome = self.nome.trim().chars().take(80).collect();
             if !VOZES.iter().any(|(id, _)| *id == self.reserva) {
@@ -223,10 +240,15 @@ pub async fn sintetizar(st: &AppState, familia_id: Uuid, familia_slug: &str, tex
     let reserva;
     let mut voz = voz;
     let mut h = h;
-    if voz.motor == "eleven" {
-        match gerar_eleven(st, familia_id, familia_slug, texto, voz, &h).await {
+    if voz.motor == "eleven" || voz.motor == "gemini" {
+        let r = if voz.motor == "gemini" {
+            gerar_gemini(st, familia_id, familia_slug, texto, voz, &h).await
+        } else {
+            gerar_eleven(st, familia_id, familia_slug, texto, voz, &h).await
+        };
+        match r {
             Ok(a) => return Ok(a),
-            Err(e) => tracing::warn!("ElevenLabs falhou, usando voz grátis: {e:#}"),
+            Err(e) => tracing::warn!("{} falhou, usando voz grátis: {e:#}", voz.motor),
         }
         reserva = voz.de_reserva();
         voz = &reserva;
@@ -251,6 +273,20 @@ pub async fn sintetizar(st: &AppState, familia_id: Uuid, familia_slug: &str, tex
         }
     }
     Err(ultima.unwrap_or_else(|| anyhow::anyhow!("falha no TTS")))
+}
+
+/// Voz do Gemini (chave da família ou do sistema). Sem marcas de palavra: estima pelo tamanho de cada uma.
+async fn gerar_gemini(st: &AppState, familia_id: Uuid, familia_slug: &str, texto: &str, voz: &Voz, h: &str) -> anyhow::Result<Audio> {
+    let Some(chave) = crate::voz_gemini::chave(st, familia_id).await else {
+        bail!("sem chave do Gemini");
+    };
+    let bytes = crate::voz_gemini::sintetizar(&chave, texto, &voz.id, &crate::voz_gemini::estilo_narracao()).await?;
+    crate::voz_gemini::registrar(st, familia_id).await;
+    let tmp = std::env::temp_dir().join(format!("st-tts-{h}-{}.mp3", Uuid::new_v4()));
+    tokio::fs::write(&tmp, &bytes).await?;
+    let duracao = duracao_arquivo(&tmp).await.unwrap_or(0.0);
+    let _ = tokio::fs::remove_file(&tmp).await;
+    guardar(st, familia_id, familia_slug, h, &bytes, duracao, palavras_estimadas(texto, duracao)).await
 }
 
 async fn gerar_eleven(st: &AppState, familia_id: Uuid, familia_slug: &str, texto: &str, voz: &Voz, h: &str) -> anyhow::Result<Audio> {
@@ -412,6 +448,20 @@ pub async fn vozes_da_familia(st: &AppState, familia_id: Uuid) -> anyhow::Result
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn voz_do_gemini_nas_falas() {
+        let v = voz_direta("voz:gemini:Kore|20|10").unwrap();
+        assert_eq!((v.motor.as_str(), v.id.as_str(), v.tom, v.velocidade), ("gemini", "Kore", 0, 0));
+        assert_eq!(v.reserva, "pt-BR-ThalitaMultilingualNeural");
+        assert!(voz_direta("voz:gemini:Inventada").is_none());
+        // Link público: vira a voz grátis equivalente (não gasta a chave).
+        assert_eq!(voz_generica("voz:gemini:Puck", "").motor, "edge");
+        assert_eq!(voz_generica("voz:gemini:Puck", "").id, "pt-BR-AntonioNeural");
+        // Da ficha (JSON): voz desconhecida do Gemini vira voz grátis válida.
+        let x = Voz::de_json(&json!({ "motor": "gemini", "id": "Nada" })).unwrap();
+        assert_eq!(x.motor, "edge");
+    }
 
     #[test]
     fn palavras_estimadas_cobrem_a_duracao() {

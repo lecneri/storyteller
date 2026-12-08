@@ -27,7 +27,7 @@
       const quem = caixa.dataset.quem;
       const atual = quem === 'narrador' ? dados.narrador : ((dados.personagens.find((p) => p.slug === quem) || {}).voz || dados.narrador);
       const voz = { ...atual };
-      const sel = seletorVoz(dados, voz, () => { tom.value = voz.tom; tom.disabled = voz.motor === 'eleven'; atualiza(); });
+      const sel = seletorVoz(dados, voz, () => { tom.value = voz.tom; tom.disabled = voz.motor === 'eleven' || voz.motor === 'gemini'; vel.disabled = voz.motor === 'gemini'; vel.value = voz.velocidade; atualiza(); });
       const rotTom = el('span', { class: 'suave' });
       const rotVel = el('span', { class: 'suave' });
       const atualiza = () => {
@@ -43,7 +43,7 @@
         aviso(r.ok ? 'Voz salva ✓' : 'Não salvou');
         if (r.ok && valor === null) location.reload();
       };
-      tom.disabled = voz.motor === 'eleven';
+      tom.disabled = voz.motor === 'eleven' || voz.motor === 'gemini'; vel.disabled = voz.motor === 'gemini';
       atualiza();
       caixa.replaceChildren(el('div', { class: 'grade-form' },
         el('label', { class: 'inteiro' }, 'Voz', sel),

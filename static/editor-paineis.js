@@ -297,14 +297,18 @@ window.EditorPaineis = function (E) {
 
   // 🗣️ Voz do secundário: vale para todas as falas dele na história (as mudadas à mão numa fala ficam).
   function vozDoSecundarioUI(x) {
-    const atual = x.voz || (L.vozDoSecundario(estado.paginas, x.nome) || {}).id || '';
+    // A voz da aba, senão a da primeira fala dele ("voz:<id>" → id; as do Gemini ficam "gemini:<nome>").
+    const primeira = estado.paginas.flatMap((p) => p.blocos || []).find((b) => b.nome === x.nome && b.quem.startsWith('voz:'));
+    const atual = x.voz || (primeira ? primeira.quem.slice(4) : '');
     const sel = el('select', { title: 'Voz de ' + x.nome + ' em toda a história', onchange: () => {
       const n = L.trocarVozDoSecundario(estado.paginas, x.nome, atual || null, sel.value);
       x.voz = sel.value; mudou(); desenhar();
       aviso(n ? n + ' fala(s) de ' + x.nome + ' com a voz nova. Gere a narração para ouvir.' : 'Voz de ' + x.nome + ' guardada.', 4000);
     } },
       atual ? null : el('option', { value: '' }, '🗣️ Voz…'),
-      ...vozesSistema.map((v) => el('option', { value: v.id }, '🗣️ ' + v.nome)));
+      el('optgroup', { label: 'Vozes grátis' }, vozesSistema.filter((v) => !v.id.startsWith('gemini:')).map((v) => el('option', { value: v.id }, '🗣️ ' + v.nome))),
+      vozesSistema.some((v) => v.id.startsWith('gemini:')) ? el('optgroup', { label: 'Gemini (pagas, mais expressivas)' },
+        vozesSistema.filter((v) => v.id.startsWith('gemini:')).map((v) => el('option', { value: v.id }, '✨ ' + v.nome))) : null);
     sel.value = atual;
     return el('span', { class: 'linha-voz' }, sel,
       el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir esta voz',

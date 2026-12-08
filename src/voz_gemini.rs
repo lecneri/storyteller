@@ -58,6 +58,43 @@ const FEMININAS: &[&str] = &[
     "Pulcherrima", "Vindemiatrix", "Sulafat",
 ];
 
+pub fn valida(voz: &str) -> bool {
+    VOZES.iter().any(|(v, _)| *v == voz)
+}
+
+pub fn feminina(voz: &str) -> bool {
+    FEMININAS.contains(&voz)
+}
+
+/// Nome para as listas de voz: "Kore · Gemini, feminina, firme".
+pub fn rotulo(voz: &str) -> String {
+    let jeito = VOZES.iter().find(|(v, _)| *v == voz).map(|(_, j)| *j).unwrap_or("");
+    format!("{voz} · Gemini, {}, {jeito}", if feminina(voz) { "feminina" } else { "masculina" })
+}
+
+/// As vozes do Gemini para as listas do editor e da ficha (id e nome).
+pub fn lista_json() -> Vec<Value> {
+    let mut v: Vec<&str> = VOZES.iter().map(|(n, _)| *n).collect();
+    v.sort_by_key(|n| (!feminina(n), *n));
+    v.into_iter().map(|n| json!({ "id": n, "nome": rotulo(n) })).collect()
+}
+
+/// Jeito de falar de toda a narração (curto: o Gemini não lê o estilo em voz alta).
+pub fn estilo_narracao() -> String {
+    crate::config::get_ou("GEMINI_ESTILO_NARRACAO", "expressivo, contando uma história para crianças")
+}
+
+/// Conta o uso da voz do Gemini na narração (Sistema → uso de IA).
+pub async fn registrar(st: &AppState, familia: Uuid) {
+    sqlx::query("INSERT INTO ia.uso (familia_id, tarefa, via, provedor, modelo) VALUES ($1, 'voz', 'api', 'gemini', $2)")
+        .bind(familia)
+        .bind(crate::config::get_ou("GEMINI_MODELO_TTS", MODELO_PADRAO))
+        .execute(&st.db)
+        .await
+        .map(|_| ())
+        .ou_padrao("voz_gemini::registrar");
+}
+
 /// Vozes de um grupo ("feminina" ou "masculina"), para a lista do teste.
 pub fn vozes_do_grupo(feminina: bool) -> Vec<(&'static str, &'static str)> {
     VOZES.iter().copied().filter(|(v, _)| FEMININAS.contains(v) == feminina).collect()

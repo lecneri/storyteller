@@ -37,13 +37,16 @@
     if (voz.motor === 'eleven' && !eleven.some((v) => v.id === voz.id)) {
       eleven.push({ id: voz.id, nome: (voz.nome || voz.id) + ' (não está mais na conta)', reserva: voz.reserva });
     }
-    const opcao = (motor, v) => el('option', { value: motor + ':' + v.id, selected: (voz.motor === 'eleven') === (motor === 'eleven') && v.id === voz.id }, v.nome);
+    const motorAtual = voz.motor || 'edge';
+    const opcao = (motor, v) => el('option', { value: motor + ':' + v.id, selected: motorAtual === motor && v.id === voz.id }, v.nome);
     const grupos = [el('optgroup', { label: 'Vozes grátis' }, dados.vozes.map((v) => opcao('edge', v)))];
+    if ((dados.gemini || []).length) grupos.unshift(el('optgroup', { label: 'Gemini (pagas, mais expressivas)' }, dados.gemini.map((v) => opcao('gemini', v))));
     if (eleven.length) grupos.unshift(el('optgroup', { label: 'ElevenLabs (usa créditos)' }, eleven.map((v) => opcao('eleven', v))));
     return el('select', { onchange: (e) => {
       const [motor, id] = e.target.value.split(':');
       const v = eleven.find((x) => x.id === id);
-      Object.assign(voz, motor === 'eleven' ? { motor, id, nome: v.nome, reserva: v.reserva, tom: 0 } : { motor, id, nome: '', reserva: '' });
+      Object.assign(voz, motor === 'eleven' ? { motor, id, nome: v.nome, reserva: v.reserva, tom: 0 }
+        : motor === 'gemini' ? { motor, id, nome: id, reserva: '', tom: 0, velocidade: 0 } : { motor, id, nome: '', reserva: '' });
       if (depois) depois();
     } }, grupos);
   }

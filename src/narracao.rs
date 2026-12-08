@@ -40,6 +40,8 @@ pub async fn vozes(State(st): State<AppState>, s: Sessao) -> Response {
         Ok(v) => Json(json!({
             "eleven": eleven,
             "eleven_erro": eleven_erro,
+            // Vozes do Gemini (pagas), se a família (ou o sistema) tem chave do Gemini.
+            "gemini": if crate::voz_gemini::chave(&st, s.familia_id).await.is_some() { crate::voz_gemini::lista_json() } else { Vec::new() },
             "vozes": tts::VOZES.iter().map(|(id, nome)| json!({ "id": id, "nome": nome })).collect::<Vec<_>>(),
             "narrador": v.narrador,
             "personagens": v.personagens.into_iter().map(|(s, v)| json!({ "slug": s, "voz": v })).collect::<Vec<_>>(),

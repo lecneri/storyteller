@@ -309,13 +309,18 @@ pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) 
         Ok(p) => p,
         Err(e) => return erro_interno(e.into()),
     };
+    // Vozes das falas sem personagem: as grátis e, com chave do Gemini, as do Gemini ("gemini:Kore").
+    let mut vozes_sistema: Vec<serde_json::Value> = crate::tts::VOZES.iter().map(|(id, n)| json!({ "id": id, "nome": n })).collect();
+    if crate::voz_gemini::chave(&st, s.familia_id).await.is_some() {
+        vozes_sistema.extend(crate::voz_gemini::lista_json().into_iter().map(|g| json!({ "id": format!("gemini:{}", g["id"].as_str().unwrap_or_default()), "nome": g["nome"] })));
+    }
     let dados = json!({
         "id": h.id, "titulo": h.titulo, "faixa": h.faixa, "narracao": h.narracao,
         "briefing": h.briefing, "conteudo": h.conteudo,
         "personagens": personagens,
         "lugares": crate::lugares::da_familia(&st, s.familia_id).await,
         "tipos": crate::personagens::TIPOS.iter().map(|(k, n)| json!({ "id": k, "nome": n })).collect::<Vec<_>>(),
-        "vozes_sistema": crate::tts::VOZES.iter().map(|(id, n)| json!({ "id": id, "nome": n })).collect::<Vec<_>>(),
+        "vozes_sistema": vozes_sistema,
         "animacoes": ANIMACOES, "estilo": h.estilo,
         "referencia": h.referencia, "memoria": h.memoria, "continua": h.continua, "capa": h.capa,
         "cenarios": super::imagens::cenarios(&st, id).await,

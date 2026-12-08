@@ -24,7 +24,7 @@
     const exemplo = (l) => (linguas.find((x) => x.nome === l) || {}).exemplo || 'Oi!';
 
     function linha(e, i) {
-      const sel = seletorVoz(vozes, e.voz, () => { tom.value = e.voz.tom; tom.disabled = e.voz.motor === 'eleven'; });
+      const sel = seletorVoz(vozes, e.voz, () => { tom.value = e.voz.tom; tom.disabled = e.voz.motor === 'eleven' || e.voz.motor === 'gemini'; });
       const frase = el('input', { value: exemplo(e.lingua) });
       const lingua = el('select', { onchange: (ev) => {
         const antigo = e.lingua; e.lingua = ev.target.value;
@@ -34,7 +34,7 @@
       const nome = el('input', { value: e.nome, placeholder: 'Inglês', oninput: (ev) => (e.nome = ev.target.value) });
       const tom = el('input', { type: 'range', min: -60, max: 60, step: 5, value: e.voz.tom, oninput: (ev) => (e.voz.tom = +ev.target.value) });
       const vel = el('input', { type: 'range', min: -40, max: 40, step: 5, value: e.voz.velocidade, oninput: (ev) => (e.voz.velocidade = +ev.target.value) });
-      tom.disabled = e.voz.motor === 'eleven';
+      tom.disabled = e.voz.motor === 'eleven' || e.voz.motor === 'gemini';
       const botao = el('button', { type: 'button', class: 'secundario', onclick: () => ouvir(e.voz, frase.value, botao) }, '▶ Ouvir');
       return el('div', { class: 'cartao grade-form' },
         el('label', {}, 'Nome da voz', nome),

@@ -423,7 +423,9 @@ fn secundarios_na_cena(pedidos: &[String], nomes: &[String]) -> Vec<String> {
 /// os demais perdem esses campos, `quem` desconhecido vira narrador e voz extra inexistente sai.
 fn normalizar_bloco(b: &mut Bloco, narracao: &str, citados: &[NaCena], todos: &[PersonagemIA]) {
     b.texto = b.texto.trim().to_string();
-    let sistema = b.quem.strip_prefix("voz:").is_some_and(|id| crate::tts::VOZES.iter().any(|(v, _)| *v == id));
+    let sistema = b.quem.strip_prefix("voz:").is_some_and(|id| {
+        crate::tts::VOZES.iter().any(|(v, _)| *v == id) || id.strip_prefix("gemini:").is_some_and(crate::voz_gemini::valida)
+    });
     if sistema && narracao != "narrador" {
         b.nome = b.nome.take().map(|n| n.trim().chars().take(40).collect::<String>()).filter(|n| !n.is_empty());
         b.tom = b.tom.map(|t| t.clamp(-60, 60)).filter(|t| *t != 0);

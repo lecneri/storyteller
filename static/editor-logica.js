@@ -210,7 +210,11 @@
   // Voz das falas de um secundário (a da primeira fala com voz do sistema), para virar a voz do personagem.
   function vozDoSecundario(paginas, nome) {
     for (const p of paginas) for (const b of p.blocos || []) {
-      if (b.quem.startsWith('voz:') && b.nome === nome) return { motor: 'edge', id: b.quem.slice(4), tom: b.tom || 0, velocidade: b.velocidade || 0 };
+      if (b.quem.startsWith('voz:') && b.nome === nome) {
+        const id = b.quem.slice(4);
+        if (id.startsWith('gemini:')) return { motor: 'gemini', id: id.slice(7), tom: 0, velocidade: 0 };
+        return { motor: 'edge', id, tom: b.tom || 0, velocidade: b.velocidade || 0 };
+      }
     }
     return null;
   }
