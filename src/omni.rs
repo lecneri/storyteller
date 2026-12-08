@@ -131,6 +131,9 @@ pub async fn animar(st: &AppState, familia: Uuid, prompt: &str, imagem: Uuid) ->
         // O erro vem como objeto ou dentro de uma lista ([{ "error": … }]).
         let e = if j.is_array() { &j[0]["error"] } else { &j["error"] };
         let msg: String = e["message"].as_str().unwrap_or("sem detalhe").chars().take(300).collect();
+        if msg.contains("spending cap") || msg.contains("spend cap") {
+            anyhow::bail!("o Google pausou: chegou no limite de gasto mensal do projeto. Aumente o limite (AI Studio → Billing / spend cap) ou espere");
+        }
         anyhow::bail!("Omni {status}: {msg}");
     }
     sem_som(&video_da_resposta(&j)?).await
