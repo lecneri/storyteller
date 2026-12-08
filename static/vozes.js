@@ -6,10 +6,11 @@
   if (!caixas.length) return;
 
   let tocando = null;
-  async function tocar(voz, texto, botao) {
+  async function tocar(voz, texto, botao, exemplo) {
+    const rotulo = botao.textContent;
     botao.disabled = true; botao.textContent = '⏳ Gerando…';
     try {
-      const r = await fetch('/tts/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voz, texto }) });
+      const r = await fetch('/tts/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voz, texto, exemplo: !!exemplo }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.erro || 'erro');
       if (tocando) tocando.pause();
@@ -18,7 +19,7 @@
     } catch (e) {
       aviso('Não deu para ouvir: ' + e.message);
     } finally {
-      botao.disabled = false; botao.textContent = '▶ Ouvir';
+      botao.disabled = false; botao.textContent = rotulo;
     }
   }
 
@@ -37,7 +38,9 @@
       const tom = el('input', { type: 'range', min: -60, max: 60, step: 5, value: voz.tom, oninput: (e) => { voz.tom = +e.target.value; atualiza(); } });
       const vel = el('input', { type: 'range', min: -40, max: 40, step: 5, value: voz.velocidade, oninput: (e) => { voz.velocidade = +e.target.value; atualiza(); } });
       const texto = el('input', { value: caixa.dataset.exemplo || 'Era uma vez uma aventura incrível!' });
-      const ouvir = el('button', { type: 'button', class: 'secundario', onclick: () => tocar(voz, texto.value, ouvir) }, '▶ Ouvir');
+      const ouvir = el('button', { type: 'button', class: 'secundario', title: 'Gera a frase de teste (voz paga: cobra)', onclick: () => tocar(voz, texto.value, ouvir) }, '▶ Ouvir');
+      // Exemplo guardado (Família → Exemplos das vozes pagas): não paga de novo.
+      const exemplo = el('button', { type: 'button', class: 'secundario', title: 'Toca o exemplo guardado desta voz (sem custo)', onclick: () => tocar(voz, '', exemplo, true) }, '🎧 Exemplo');
       const salvar = async (valor) => {
         const r = await fetch(caixa.dataset.salvar, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voz: valor }) });
         aviso(r.ok ? 'Voz salva ✓' : 'Não salvou');
@@ -51,7 +54,7 @@
         el('label', {}, 'Tom ', rotTom, tom),
         el('label', {}, 'Velocidade ', rotVel, vel),
         el('label', { class: 'inteiro' }, 'Frase de teste', texto),
-        el('div', { class: 'inteiro linha' }, ouvir,
+        el('div', { class: 'inteiro linha' }, exemplo, ouvir,
           el('button', { type: 'button', onclick: () => salvar(voz) }, '💾 Salvar voz'),
           el('button', { type: 'button', class: 'link', onclick: () => salvar(null) }, '↺ voltar ao padrão'))));
     });

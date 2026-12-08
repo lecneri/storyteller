@@ -215,6 +215,11 @@ pub fn hash_publico(voz: &Voz, texto: &str) -> String {
     hash(voz, texto.trim())
 }
 
+/// Áudio já guardado desta voz e texto (sem gerar).
+pub async fn guardado(st: &AppState, familia_id: Uuid, voz: &Voz, texto: &str) -> anyhow::Result<Option<Audio>> {
+    do_cache(st, familia_id, &hash(voz, texto.trim())).await
+}
+
 async fn do_cache(st: &AppState, familia_id: Uuid, h: &str) -> anyhow::Result<Option<Audio>> {
     let r: Option<(Uuid, f32, Value)> =
         sqlx::query_as("SELECT arquivo, duracao, palavras FROM midia.audios WHERE familia_id = $1 AND hash = $2")
@@ -273,6 +278,20 @@ pub async fn sintetizar(st: &AppState, familia_id: Uuid, familia_slug: &str, tex
         }
     }
     Err(ultima.unwrap_or_else(|| anyhow::anyhow!("falha no TTS")))
+}
+
+/// Gera com a própria voz paga (Gemini ou ElevenLabs), sem cair na voz grátis (para os exemplos).
+pub async fn sintetizar_sem_reserva(st: &AppState, familia_id: Uuid, familia_slug: &str, texto: &str, voz: &Voz) -> anyhow::Result<Audio> {
+    let texto = texto.trim();
+    let h = hash(voz, texto);
+    if let Some(a) = do_cache(st, familia_id, &h).await? {
+        return Ok(a);
+    }
+    match voz.motor.as_str() {
+        "gemini" => gerar_gemini(st, familia_id, familia_slug, texto, voz, &h).await,
+        "eleven" => gerar_eleven(st, familia_id, familia_slug, texto, voz, &h).await,
+        _ => sintetizar(st, familia_id, familia_slug, texto, voz).await,
+    }
 }
 
 /// Voz do Gemini (chave da família ou do sistema). Sem marcas de palavra: estima pelo tamanho de cada uma.

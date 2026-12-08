@@ -23,7 +23,7 @@ window.EditorFalas = function (E) {
       const r = op.sistema
         ? await fetch('/tts/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ voz: op.sistema.startsWith('gemini:') ? { motor: 'gemini', id: op.sistema.slice(7), tom: 0, velocidade: 0 }
-              : { motor: 'edge', id: op.sistema, tom: 0, velocidade: 0 }, texto: 'Olá! Esta é a minha voz. Hello, this is my voice!' }) })
+              : { motor: 'edge', id: op.sistema, tom: 0, velocidade: 0 }, exemplo: true }) })
         : await fetch(location.pathname + '/bloco-audio', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ quem: op.valor, texto: op.valor === 'narrador' ? 'Era uma vez, num lugar muito distante…' : 'Oi! Eu sou ' + op.nome + '!' }) });
       const j = await r.json();

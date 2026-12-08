@@ -92,6 +92,14 @@
     {% endif %}
   </section>
 
+  <section class="cartao largo" id="exemplos-vozes">
+    <h2>🎧 Exemplos das vozes pagas</h2>
+    <p class="suave">Gere uma vez um exemplo de cada voz paga (Gemini e da sua conta ElevenLabs). Depois o ▶ das listas de voz
+      toca o exemplo guardado, sem pagar de novo. Só gera os que faltam.</p>
+    <div data-exemplos><p class="suave">Carregando…</p></div>
+  </section>
+  <script src="/exemplos.js?v={{ crate::web::versao() }}" defer></script>
+
   {% if s.admin_familia() %}
 {% let escopo = "familia" %}{% let acao_chaves = "/familia/chaves" %}
   {% include "chaves.html" %}

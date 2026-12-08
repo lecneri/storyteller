@@ -8,6 +8,7 @@ mod elevenlabs;
 mod email;
 mod estantes;
 mod exportar;
+mod exemplos;
 mod familia;
 mod historias;
 mod importacoes;
@@ -257,6 +258,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/sistema/cli/{nome}/testar", post(sistema::cli_testar))
         .route("/vozes", get(narracao::vozes))
         .route("/tts/previa", post(narracao::previa))
+        .route("/vozes/exemplos", get(exemplos::listar))
+        .route("/vozes/exemplos/gerar", post(exemplos::gerar))
         .route("/personagens/{slug}/voz", post(narracao::salvar_voz_personagem))
         .route("/personagens/{slug}/virar-variante", post(personagens::virar_variante))
         .route("/personagens/{slug}/vozes-extras", get(narracao::vozes_extras).post(narracao::salvar_vozes_extras))

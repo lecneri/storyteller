@@ -54,16 +54,27 @@ pub async fn vozes(State(st): State<AppState>, s: Sessao) -> Response {
 #[derive(Deserialize)]
 pub struct PedidoPrevia {
     voz: Voz,
+    #[serde(default)]
     texto: String,
+    /// ▶ de exemplo: frase fixa; voz paga só toca o exemplo guardado (não gera, não paga).
+    #[serde(default)]
+    exemplo: bool,
 }
 
 /// POST /tts/previa: gera (ou pega do cache) um áudio curto para ouvir a voz.
 pub async fn previa(State(st): State<AppState>, s: Sessao, Json(p): Json<PedidoPrevia>) -> Response {
-    let texto: String = p.texto.trim().chars().take(300).collect();
+    let voz = p.voz.validada();
+    if p.exemplo && crate::exemplos::paga(&voz) {
+        return match crate::exemplos::tocar(&st, s.familia_id, &voz).await {
+            Ok(j) => Json(j).into_response(),
+            Err(e) => erro(e),
+        };
+    }
+    let texto: String = if p.exemplo { crate::exemplos::TEXTO.into() } else { p.texto.trim().chars().take(300).collect() };
     if texto.is_empty() {
         return erro("Escreva um texto para ouvir.");
     }
-    match tts::sintetizar(&st, s.familia_id, &s.familia_slug, &texto, &p.voz.validada()).await {
+    match tts::sintetizar(&st, s.familia_id, &s.familia_slug, &texto, &voz).await {
         Ok(a) => Json(audio_json(&a)).into_response(),
         Err(e) => {
             tracing::warn!("prévia de voz falhou: {e:#}");
