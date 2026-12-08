@@ -41,18 +41,16 @@ pub fn ajustes() -> Ajustes {
     }
 }
 
-/// Motores de animação que a família pode usar agora, para o editor: id (= fila), nome, segundos, resolução e preço.
+/// Motores de animação, para o editor: id (= fila), nome, segundos, resolução, preço e se a família tem a chave.
 pub async fn motores(st: &AppState, familia: Uuid) -> Vec<Value> {
-    let mut v = Vec::new();
-    if crate::voz_gemini::chave(st, familia).await.is_some() {
-        let a = crate::omni::ajustes();
-        v.push(json!({ "id": crate::omni::FILA, "nome": "Gemini Omni", "segundos": a.duracao, "resolucao": a.resolucao, "preco_segundo": a.preco_segundo }));
-    }
-    if chave(st, familia).await.is_some() {
-        let a = ajustes();
-        v.push(json!({ "id": FILA, "nome": "Seedance", "segundos": a.duracao, "resolucao": a.resolucao, "preco_segundo": a.preco_segundo }));
-    }
-    v
+    let omni = crate::omni::ajustes();
+    let seed = ajustes();
+    vec![
+        json!({ "id": crate::omni::FILA, "nome": "Gemini Omni", "segundos": omni.duracao, "resolucao": omni.resolucao,
+                "preco_segundo": omni.preco_segundo, "disponivel": crate::voz_gemini::chave(st, familia).await.is_some() }),
+        json!({ "id": FILA, "nome": "Seedance", "segundos": seed.duracao, "resolucao": seed.resolucao,
+                "preco_segundo": seed.preco_segundo, "disponivel": chave(st, familia).await.is_some() }),
+    ]
 }
 
 /// Chave do Seedance da família (Família → Chaves). Vídeo é sempre pago: só com chave da própria família.

@@ -166,7 +166,7 @@ window.EditorImagens = function (E) {
       if (it) { b.disabled = true; b.textContent = it.rotulo; }
     });
     const ba = raiz.querySelector('[data-animar-todas]');
-    if (ba) { ba.textContent = rotuloAnimarTodas(); ba.disabled = filaImg.itens.some((i) => ativo(i) && i.alvo === 'animacao'); }
+    if (ba) { ba.textContent = rotuloAnimarTodas(); ba.disabled = filaImg.itens.some((i) => ativo(i) && i.alvo === 'animacao') || !paraAnimar().length; }
     const bt = raiz.querySelector('[data-gerar-todas]');
     if (bt) { bt.textContent = rotuloTodas(); const l = loteAtual(); bt.disabled = !!(l && l.ativos && l.parando); }
     atualizarAvisoPago();
@@ -277,17 +277,22 @@ window.EditorImagens = function (E) {
   // Imagem parada da página: a guardada (já animada) ou a mídia, se for imagem.
   const imagemParada = (pag) => pag.imagem || (pag.midia && pag.midia.tipo.startsWith('image/') && pag.midia.tipo !== 'image/gif' ? pag.midia : null);
   // Motores de vídeo com chave (Gemini Omni, Seedance); o escolhido fica guardado neste aparelho.
+  // Todos aparecem na escolha; os sem chave ficam desativados ("cadastre a chave").
   const motores = dados.animacao_motores || [];
-  const motorAnim = () => motores.find((m) => m.id === localStorage.getItem('motor-animacao')) || motores[0];
+  const usaveis = motores.filter((m) => m.disponivel);
+  const motorAnim = () => usaveis.find((m) => m.id === localStorage.getItem('motor-animacao')) || usaveis[0];
+  // Páginas que dá para animar: têm imagem parada, ainda não são vídeo e não estão na fila.
+  const paraAnimar = () => estado.paginas.filter((p) => p.midia && p.midia.tipo.startsWith('image/') && p.midia.tipo !== 'image/gif' && !itemAnimacao(p));
   const custoAnimacao = (n) => {
     const a = motorAnim();
     return a.nome + ': ≈ US$ ' + (n * a.segundos * a.preco_segundo).toFixed(2).replace('.', ',') + ' (' + n + ' × ' + a.segundos + ' s em ' + a.resolucao + ')';
   };
   function escolhaMotor() {
-    if (motores.length < 2) return null;
-    const s = el('select', { title: 'Qual IA anima (vale para "Animar todas" também)',
+    if (!usaveis.length) return null;
+    const s = el('select', { class: 'escolha-motor', title: 'Qual IA anima (vale para todas as páginas e para "Animar todas")',
       onchange: () => { localStorage.setItem('motor-animacao', s.value); desenhar(); } },
-      ...motores.map((m) => el('option', { value: m.id }, m.nome + ' (≈ US$ ' + (m.segundos * m.preco_segundo).toFixed(2).replace('.', ',') + ')')));
+      ...motores.map((m) => el('option', { value: m.id, disabled: !m.disponivel },
+        '🎬 ' + m.nome + (m.disponivel ? ' (≈ US$ ' + (m.segundos * m.preco_segundo).toFixed(2).replace('.', ',') + ' por página)' : ' (cadastre a chave em Família → Chaves)'))));
     s.value = motorAnim().id;
     return s;
   }
@@ -312,8 +317,8 @@ window.EditorImagens = function (E) {
   }
   // "Animar todas": as páginas com imagem parada que ainda não são vídeo.
   async function animarTodas(botao) {
-    const alvo = estado.paginas.filter((p) => p.midia && p.midia.tipo.startsWith('image/') && p.midia.tipo !== 'image/gif' && !itemAnimacao(p));
-    if (!alvo.length) { aviso('Nenhuma página com imagem parada para animar.', 4000); return; }
+    const alvo = paraAnimar();
+    if (!alvo.length) { aviso('Nenhuma página com imagem para animar: faça as imagens antes.', 4000); return; }
     if (!confirm('Animar ' + alvo.length + ' página(s)? ' + custoAnimacao(alvo.length) + '. Roda no servidor: pode fechar a página.')) return;
     alvo.forEach((p) => { if (!p.chave) { p.chave = novaChave(); mudou(); } });
     botao.disabled = true;
@@ -322,7 +327,18 @@ window.EditorImagens = function (E) {
   }
   function rotuloAnimarTodas() {
     const n = filaImg.itens.filter((i) => ativo(i) && i.alvo === 'animacao').length;
-    return n ? '⏳ Animando ' + n + ' página(s)…' : '🎬 Animar todas as páginas';
+    if (n) return '⏳ Animando ' + n + ' página(s)…';
+    const p = paraAnimar().length;
+    return p ? '🎬 Animar todas (' + p + ')' : '🎬 Animar todas (faça as imagens antes)';
+  }
+  // "Animar todas" na barra: a escolha da IA e o botão (desativado sem página com imagem).
+  function animarTodasUI() {
+    if (!usaveis.length || !estado.paginas.length) return null;
+    const rodando = filaImg.itens.some((i) => ativo(i) && i.alvo === 'animacao');
+    return el('span', { class: 'animar-todas' }, escolhaMotor(),
+      el('button', { type: 'button', class: 'secundario', 'data-animar-todas': true, disabled: rodando || !paraAnimar().length,
+        title: 'Anima com IA cada página que tem imagem parada: vídeo curto sem som, na fila do servidor',
+        onclick: (e) => animarTodas(e.currentTarget) }, rotuloAnimarTodas()));
   }
   function voltarParaImagem(pag) {
     if (!pag.imagem) return;
@@ -336,11 +352,11 @@ window.EditorImagens = function (E) {
     return el('div', { class: 'linha-kit' },
       el('span', {}, pag.imagem ? '🎬 Página animada' : '🎬 Animar esta imagem'),
       el('button', { type: 'button', class: 'pequeno secundario', onclick: () => copiarTexto(promptAnimacao(pag)) }, '📋 Prompt de animação'),
-      motores.length && !it ? escolhaMotor() : null,
-      motores.length ? el('button', { type: 'button', class: 'pequeno', 'data-anim-chave': pag.chave || '', disabled: !!it,
+      usaveis.length && !it ? escolhaMotor() : null,
+      usaveis.length ? el('button', { type: 'button', class: 'pequeno', 'data-anim-chave': pag.chave || '', disabled: !!it,
         onclick: (e) => animarPagina(pag, e.currentTarget) }, it ? it.rotulo : pag.imagem ? '🎬 Animar de novo' : '🎬 Animar com IA') : null,
       pag.imagem && !it ? el('button', { type: 'button', class: 'pequeno secundario', onclick: () => voltarParaImagem(pag) }, '↩ Voltar para a imagem') : null);
   }
 
-  return { animarUI, animarTodas, rotuloAnimarTodas, filaImg, acompanhados, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, itemDaCapa, loteAtual, pedirImagem, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao };
+  return { animarUI, animarTodasUI, filaImg, acompanhados, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, itemDaCapa, loteAtual, pedirImagem, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao };
 };

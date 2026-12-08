@@ -424,9 +424,7 @@
           title: 'Gera com IA a imagem de cada página sem imagem, na fila do servidor (pode fechar a aba)',
           disabled: !!((loteAtual() || {}).ativos && loteAtual().parando),
           onclick: (e) => gerarTodas(e.currentTarget) }, rotuloTodas()) : null,
-        (dados.animacao_motores || []).length && estado.paginas.length ? el('button', { type: 'button', class: 'secundario', 'data-animar-todas': true,
-          title: 'Anima com IA (Gemini Omni ou Seedance) cada página que tem imagem parada: vídeo curto sem som, na fila do servidor',
-          onclick: (e) => animarTodas(e.currentTarget) }, rotuloAnimarTodas()) : null,
+        animarTodasUI(),
         el('button', { type: 'button', class: 'secundario', onclick: gerarNarracao }, '🎙️ Gerar narração')),
         el('button', { type: 'button', class: 'secundario so-celular', 'aria-expanded': String(barraAberta),
           onclick: (e) => { barraAberta = !barraAberta; const b = e.currentTarget.closest('.barra-salvar');
@@ -446,7 +444,7 @@
   Object.assign(E, { avatar, nomeDe, seletorQuem, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora });
   const partesImagens = window.EditorImagens(E);
   Object.assign(E, partesImagens);
-  const { animarUI, animarTodas, rotuloAnimarTodas, filaImg, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, loteAtual, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao } = partesImagens;
+  const { animarUI, animarTodasUI, filaImg, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, loteAtual, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao } = partesImagens;
   const { musicaPaginaUI, lugarUI, cenariosUI, lugaresUI, conhecidosUI, secundariosUI, referenciaUI, memoriaUI, ajudaUI, capaUI, musicaUI } = window.EditorPaineis(E);
 
   window.addEventListener('beforeunload', (e) => { if (sujo || rascunho.referencia !== null || rascunho.memoria !== null) { e.preventDefault(); e.returnValue = ''; } });

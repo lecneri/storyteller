@@ -179,7 +179,7 @@ pub async fn animar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>,
         return r;
     }
     let motores = crate::seedance::motores(&st, s.familia_id).await;
-    let Some(motor) = motores.iter().filter_map(|m| m["id"].as_str()).find(|m| *m == p.motor).map(str::to_string) else {
+    let Some(motor) = motores.iter().filter(|m| m["disponivel"] == true).filter_map(|m| m["id"].as_str()).find(|m| *m == p.motor).map(str::to_string) else {
         return erro_json("Para animar, cadastre em Família → Chaves a chave do Gemini (pago) ou do Seedance.");
     };
     let conteudo: serde_json::Value = match sqlx::query_scalar("SELECT conteudo FROM conteudo.historias WHERE id = $1").bind(id).fetch_one(&st.db).await {

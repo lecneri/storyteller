@@ -106,6 +106,8 @@ fieldset.padroes { border:1px solid var(--borda); border-radius:12px; padding:12
 .inserir-pagina::before, .inserir-pagina::after { content:''; flex:1; border-top:2px dashed var(--borda); }
 .kit { display:grid; gap:8px; border-top:1px dashed var(--borda); padding-top:10px; }
 .linha-kit { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; font-size:.9em; }
+.animar-todas { display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.escolha-motor { max-width:100%; font-size:.9em; }
 /* Recolhidos (prompts e cena): 3 linhas; um clique abre com altura fixa e rolagem */
 textarea.prompt, textarea.recolhe { height:4.2em; min-height:0; overflow:hidden; resize:none; cursor:pointer; transition:height .15s;
   -webkit-mask-image:linear-gradient(#000 55%, transparent); mask-image:linear-gradient(#000 55%, transparent); }
