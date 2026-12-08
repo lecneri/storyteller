@@ -94,9 +94,69 @@ pub async fn chave(st: &AppState, familia: Uuid) -> Option<String> {
     linhas.into_iter().find_map(|(c,)| segredos::decifrar(&c).ok())
 }
 
+/// Modelos 3.8 em diante usam a API Interactions: lá o texto é lido ao pé da letra e o estilo vai à parte
+/// (`speech_metadata.style`). Os anteriores (generateContent) entendem a direção escrita antes da fala.
+pub fn usa_interactions(modelo: &str) -> bool {
+    !["gemini-2.", "gemini-3.0", "gemini-3.1", "-preview-tts"].iter().any(|p| modelo.contains(p))
+}
+
+/// Pedido da API Interactions: só a fala no texto; o estilo (curto) à parte; áudio PCM 16 bits (24 kHz).
+pub fn corpo_interactions(modelo: &str, texto: &str, voz: &str, estilo: &str) -> Value {
+    let mut item = json!({ "type": "text", "text": texto.trim() });
+    let estilo = estilo.trim();
+    if !estilo.is_empty() {
+        item["annotations"] = json!([{ "type": "speech_metadata", "style": estilo }]);
+    }
+    json!({
+        "model": modelo,
+        "input": [{ "type": "user_input", "content": [item] }],
+        "response_format": { "type": "audio", "mime_type": "audio/l16", "sample_rate": 24000 },
+        "generation_config": { "speech_config": [{ "voice": voz }] }
+    })
+}
+
+/// Áudio (base64) da resposta da Interactions: último conteúdo `audio` de um passo `model_output`.
+pub fn audio_da_resposta(j: &Value) -> Option<&str> {
+    j["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["type"] == "model_output")
+        .flat_map(|s| s["content"].as_array().into_iter().flatten())
+        .filter(|c| c["type"] == "audio")
+        .filter_map(|c| c["data"].as_str())
+        .last()
+}
+
+async fn sintetizar_interactions(chave: &str, modelo: &str, texto: &str, voz: &str, estilo: &str) -> anyhow::Result<Vec<u8>> {
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(120)).build().unwrap_or_default();
+    let resp = http
+        .post("https://generativelanguage.googleapis.com/v1beta/interactions")
+        .header("x-goog-api-key", chave)
+        .json(&corpo_interactions(modelo, texto, voz, estilo))
+        .send()
+        .await
+        .map_err(|e| anyhow::anyhow!("Gemini voz: falha de rede ({})", if e.is_timeout() { "demorou demais" } else { "sem resposta" }))?;
+    let status = resp.status();
+    let j: Value = resp.json().await.ou_padrao("voz_gemini::interactions");
+    if !status.is_success() {
+        let e = if j.is_array() { &j[0]["error"] } else { &j["error"] };
+        let msg: String = e["message"].as_str().unwrap_or("sem detalhe").chars().take(300).collect();
+        anyhow::bail!("Gemini voz {status}: {msg}");
+    }
+    let dados = audio_da_resposta(&j).ok_or_else(|| anyhow::anyhow!("o Gemini não devolveu áudio (status {})", j["status"].as_str().unwrap_or("?")))?;
+    let bytes = STANDARD.decode(dados)?;
+    // Se mesmo assim vier WAV (cabeçalho RIFF), pula o cabeçalho de 44 bytes.
+    let pcm = if bytes.starts_with(b"RIFF") && bytes.len() > 44 { bytes[44..].to_vec() } else { bytes };
+    para_mp3(&pcm, 24_000).await
+}
+
 /// Fala em mp3 (volume igualado), na voz e no estilo pedidos.
 pub async fn sintetizar(chave: &str, texto: &str, voz: &str, estilo: &str) -> anyhow::Result<Vec<u8>> {
     let modelo = crate::config::get_ou("GEMINI_MODELO_TTS", MODELO_PADRAO);
+    if usa_interactions(&modelo) {
+        return sintetizar_interactions(chave, &modelo, texto, voz, estilo).await;
+    }
     let corpo = json!({
         "contents": [{ "parts": [{ "text": texto_do_pedido(texto, estilo) }] }],
         "generationConfig": {
@@ -184,6 +244,22 @@ pub async fn testar(State(st): State<AppState>, s: Sessao, Json(p): Json<PedidoT
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn estilo_vai_a_parte_no_modelo_novo() {
+        assert!(usa_interactions("gemini-3.8-flash-tts"));
+        assert!(usa_interactions("gemini-3.8-flash-lite-tts"));
+        assert!(!usa_interactions("gemini-3.1-flash-tts-preview"));
+        assert!(!usa_interactions("gemini-2.5-pro-preview-tts"));
+        let j = corpo_interactions("gemini-3.8-flash-tts", " Oi! ", "Kore", "animado");
+        let item = &j["input"][0]["content"][0];
+        assert_eq!(item["text"], "Oi!");
+        assert_eq!(item["annotations"][0]["style"], "animado");
+        assert_eq!(j["generation_config"]["speech_config"][0]["voice"], "Kore");
+        assert!(corpo_interactions("m", "Oi", "Kore", " ")["input"][0]["content"][0].get("annotations").is_none());
+        let r = serde_json::json!({ "steps": [{ "type": "model_output", "content": [{ "type": "audio", "data": "YWJj" }] }] });
+        assert_eq!(audio_da_resposta(&r), Some("YWJj"));
+    }
+
     use super::*;
 
     #[test]
