@@ -2,7 +2,7 @@
 // os seletores de música e lugar de cada página.
 // Recebe do editor (editor.js) o estado e as funções comuns em E.
 window.EditorPaineis = function (E) {
-  const { el, aviso, postJson, dados, estado, lugaresFamilia, personagens, rascunho, mudou, personagem, L, miniatura, cenarios, ctxImagem, promptImagem, copiarTexto, pedidoDaPagina, salvar, desenhar, filaImg, acompanhados, ativo, itemDaCapa, pedirImagem, acompanharImagens } = E;
+  const { el, aviso, postJson, dados, estado, lugaresFamilia, personagens, rascunho, mudou, personagem, L, miniatura, cenarios, ctxImagem, promptImagem, copiarTexto, pedidoDaPagina, salvar, desenhar, filaImg, acompanhados, ativo, itemDaCapa, pedirImagem, acompanharImagens, vozesSistema, previaVoz } = E;
 
   // "Salvar como personagem": o secundário vira personagem da família (ficha, variante e a voz usada aqui),
   // e a história passa a usar o personagem novo nas falas e nas cenas.
@@ -295,9 +295,27 @@ window.EditorPaineis = function (E) {
     return det;
   }
 
+  // 🗣️ Voz do secundário: vale para todas as falas dele na história (as mudadas à mão numa fala ficam).
+  function vozDoSecundarioUI(x) {
+    const atual = x.voz || (L.vozDoSecundario(estado.paginas, x.nome) || {}).id || '';
+    const sel = el('select', { title: 'Voz de ' + x.nome + ' em toda a história', onchange: () => {
+      const n = L.trocarVozDoSecundario(estado.paginas, x.nome, atual || null, sel.value);
+      x.voz = sel.value; mudou(); desenhar();
+      aviso(n ? n + ' fala(s) de ' + x.nome + ' com a voz nova. Gere a narração para ouvir.' : 'Voz de ' + x.nome + ' guardada.', 4000);
+    } },
+      atual ? null : el('option', { value: '' }, '🗣️ Voz…'),
+      ...vozesSistema.map((v) => el('option', { value: v.id }, '🗣️ ' + v.nome)));
+    sel.value = atual;
+    return el('span', { class: 'linha-voz' }, sel,
+      el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir esta voz',
+        onclick: (e) => sel.value && previaVoz({ sistema: sel.value }, e.currentTarget) }, '▶'));
+  }
+
+  let secAberto = null; // aberto/fechado pela família (sobrevive ao redesenho)
   function secundariosUI() {
     const lista = estado.secundarios;
-    return el('details', { class: 'memoria', open: lista.some((x) => !x.descricao) },
+    return el('details', { class: 'memoria', open: secAberto ?? lista.some((x) => !x.descricao),
+      ontoggle: (e) => { secAberto = e.currentTarget.open; } },
       el('summary', {}, '🎭 Personagens só desta história (' + lista.length + ')'),
       el('p', { class: 'suave' }, 'A descrição vai igual no prompt de imagem de todas as páginas em que eles aparecem.'),
       // Duas colunas: à esquerda nome, tipo, "É o personagem…" e salvar; à direita a descrição na mesma altura.
@@ -307,6 +325,7 @@ window.EditorPaineis = function (E) {
           L.renomearSecundario(estado.paginas, antigo, x.nome);
           mudou(); desenhar();
         } }),
+        vozDoSecundarioUI(x),
         salvarComoPersonagem(x),
         associarAPersonagem(x),
         el('button', { type: 'button', class: 'link perigo', onclick: () => {

@@ -190,3 +190,16 @@ test('desenho do lugar na história: automático com 2 páginas, e a página usa
   assert.match(L.pedidoCenario('caranguejo', { lugares: ORLA }).prompt, /é de Passarela do Caranguejo, o lugar maior/);
   assert.equal(L.pedidoCenario('nada', { lugares: ORLA }), null);
 });
+
+test('voz do secundário na aba muda a história toda, menos as falas mudadas à mão', () => {
+  const paginas = [
+    { blocos: [{ quem: 'voz:a', nome: 'Pirata', texto: '1' }, { quem: 'narrador', texto: 'x' }] },
+    { blocos: [{ quem: 'voz:b', nome: 'Pirata', texto: '2' }, { quem: 'voz:a', nome: 'Bruxa', texto: '3' }] },
+    { blocos: [{ quem: 'voz:a', nome: 'Pirata', texto: '4' }] },
+  ];
+  assert.equal(L.trocarVozDoSecundario(paginas, 'Pirata', 'a', 'c'), 2);
+  assert.deepEqual(paginas.map((p) => p.blocos.map((b) => b.quem)), [['voz:c', 'narrador'], ['voz:b', 'voz:a'], ['voz:c']]);
+  // Sem voz anterior conhecida: todas as falas dele.
+  assert.equal(L.trocarVozDoSecundario(paginas, 'Pirata', null, 'd'), 3);
+  assert.equal(paginas[1].blocos[1].quem, 'voz:a');
+});

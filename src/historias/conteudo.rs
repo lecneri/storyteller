@@ -56,6 +56,9 @@ pub struct Secundario {
     /// Tipo sugerido (crianca, animal, robo, vilao, adulto, criatura), para "Salvar como personagem".
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tipo: String,
+    /// Voz do sistema escolhida na aba para todas as falas dele (as falas guardam a voz de cada uma).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub voz: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

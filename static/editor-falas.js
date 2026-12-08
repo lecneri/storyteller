@@ -241,5 +241,5 @@ window.EditorFalas = function (E) {
   }
   const gravandoAgora = () => gravando;
 
-  return { avatar, nomeDe, seletorQuem, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora };
+  return { previaVoz, avatar, nomeDe, seletorQuem, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora };
 };

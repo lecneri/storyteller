@@ -215,6 +215,19 @@
     return null;
   }
 
+  // Voz de um secundário para a história toda (aba "Personagens só desta história"): troca as falas dele que
+  // estão com a voz `antiga` (sem `antiga`: todas as falas dele com voz do sistema). Falas mudadas à mão para outra
+  // voz ficam como estão. Devolve quantas falas mudaram.
+  function trocarVozDoSecundario(paginas, nome, antiga, nova) {
+    let n = 0;
+    for (const p of paginas) for (const b of p.blocos || []) {
+      if (b.nome !== nome || !b.quem.startsWith('voz:')) continue;
+      if (antiga && b.quem !== 'voz:' + antiga) continue;
+      if (b.quem !== 'voz:' + nova) { b.quem = 'voz:' + nova; n++; }
+    }
+    return n;
+  }
+
   // Secundário salvo como personagem: falas e cenas passam a apontar para o slug novo.
   function secundarioVirouPersonagem(paginas, nome, slug, variante) {
     for (const p of paginas) {
@@ -259,7 +272,7 @@
 
   const api = { faixaTexto, adivinharTipo, chaveVoz, nomeVoz, miniatura, varianteDe, referencias, promptImagem, promptAnimacao, lugarDaPagina, refsDaPagina, refsDoPedido, pedidoCenario,
     cenariosAutomaticos, arvoreLugares, ancestrais, fotosDoLugar,
-    vozDoSecundario, secundarioVirouPersonagem, renomearSecundario };
+    vozDoSecundario, trocarVozDoSecundario, secundarioVirouPersonagem, renomearSecundario };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.EditorLogica = api;
 })(typeof window !== 'undefined' ? window : globalThis);

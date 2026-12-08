@@ -474,10 +474,10 @@ mod testes {
         assert!(bloco_herdados(&sec).contains("Coruja: coruja cinza de óculos"));
 
         let mut nova = Conteudo {
-            secundarios: vec![Secundario { nome: "coruja".into(), descricao: "outra".into(), tipo: String::new() }],
+            secundarios: vec![Secundario { nome: "coruja".into(), descricao: "outra".into(), tipo: String::new(), voz: String::new() }],
             ..Default::default()
         };
-        let mais = Secundario { nome: "Lobo".into(), descricao: "lobo azul".into(), tipo: "animal".into() };
+        let mais = Secundario { nome: "Lobo".into(), descricao: "lobo azul".into(), tipo: "animal".into(), voz: String::new() };
         juntar_herdados(&mut nova, &[sec[0].clone(), mais]);
         assert_eq!(nova.secundarios.len(), 2);
         assert_eq!(nova.secundarios[0].descricao, "coruja cinza de óculos");
