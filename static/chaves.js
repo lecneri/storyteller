@@ -9,6 +9,13 @@
     sel.replaceChildren(new Option('padrão', ''), ...lista.map((m) => new Option(m, m, false, m === atual)));
     if (atual && !lista.includes(atual)) sel.add(new Option(atual + ' (atual)', atual, false, true));
   }
+  // Ao escolher o provedor para adicionar: mostra onde gerar a chave e onde pôr crédito.
+  const selProv = document.querySelector('#chaves select[name=provedor]');
+  if (selProv) {
+    const mostrar = () => document.querySelectorAll('#chaves [data-links]').forEach((p) => { p.hidden = p.dataset.links !== selProv.value; });
+    selProv.addEventListener('change', mostrar);
+    mostrar();
+  }
   document.querySelectorAll('.chave-linha').forEach((linha) => {
     const base = '/chaves/' + linha.dataset.escopo + '/' + linha.dataset.provedor;
     const selTexto = linha.querySelector('select[name=modelo]');

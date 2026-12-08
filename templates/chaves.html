@@ -31,6 +31,11 @@
     <input name="chave" type="password" placeholder="cole a chave" required autocomplete="off" style="flex:1">
     <button type="submit">Adicionar / trocar chave</button>
   </form>
+  {% for (p, nome) in provedores %}{% let (gerar, recarga) = crate::familia::links_chave(p) %}
+  <p class="linha links-chave suave" data-links="{{ p }}"{% if !loop.first %} hidden{% endif %}>
+    {{ nome }}: <a href="{{ gerar }}" target="_blank" rel="noopener">🔑 Gerar a chave ↗</a>
+    <a href="{{ recarga }}" target="_blank" rel="noopener">💳 Créditos / plano ↗</a></p>
+  {% endfor %}
   {% endif %}
 </section>
 <script src="/chaves.js?v={{ crate::web::versao() }}" defer></script>

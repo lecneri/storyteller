@@ -28,6 +28,19 @@ pub const PROVEDORES: [(&str, &str); 6] = [
     ("seedance", "BytePlus Seedance (animar as páginas em vídeo)"),
 ];
 
+/// Onde gerar a chave e onde pôr crédito / ver o plano de cada provedor (mostrado ao adicionar chave).
+pub fn links_chave(provedor: &str) -> (&'static str, &'static str) {
+    match provedor {
+        "anthropic" => ("https://platform.claude.com/keys/api-keys", "https://platform.claude.com/spending/billing"),
+        "openai" => ("https://platform.openai.com/api-keys", "https://platform.openai.com/settings/organization/billing/overview"),
+        "gemini" => ("https://aistudio.google.com/apikey", "https://console.cloud.google.com/billing"),
+        "kimi" => ("https://platform.kimi.ai/console/api-keys", "https://platform.kimi.ai/console/recharge"),
+        "elevenlabs" => ("https://elevenlabs.io/app/developers/api-keys", "https://elevenlabs.io/app/subscription"),
+        "seedance" => ("https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey", "https://console.byteplus.com/finance/overview"),
+        _ => ("", ""),
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct Membro {
     usuario_id: Uuid,
