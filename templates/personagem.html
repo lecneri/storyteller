@@ -193,6 +193,16 @@
     </form>
   </section>
   {% endif %}
+  <section class="cartao largo" data-aba="ficha">
+    <h2>🗑 Apagar personagem</h2>
+    <p class="suave">Para um personagem salvo sem querer. Nas histórias em que {{ p.nome }} aparece, ele volta a ser
+      personagem só daquela história (as falas continuam, com a voz dele). As variantes e imagens dele são apagadas.</p>
+    <form method="post" action="/personagens/{{ p.slug }}/apagar"
+          data-confirmar="Apagar {{ p.nome }}? Nas histórias ele vira personagem só da história. Não dá para desfazer."
+          onsubmit="return confirm(this.dataset.confirmar)">
+      <button type="submit" class="perigo">🗑 Apagar {{ p.nome }}</button>
+    </form>
+  </section>
 </main>
 <script src="/variantes.js?v={{ crate::web::versao() }}" defer></script>
 <script src="/vozes.js?v={{ crate::web::versao() }}" defer></script>

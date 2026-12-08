@@ -1,5 +1,6 @@
 //! Personagens e variantes (forma × estilo).
 
+mod apagar;
 pub mod fotos;
 mod com_ia;
 pub mod grupos;
@@ -9,6 +10,7 @@ mod renomear;
 pub mod variantes;
 
 pub use com_ia::*;
+pub use apagar::apagar;
 pub use juntar::*;
 pub use paginas::*;
 pub use variantes::*;

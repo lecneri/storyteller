@@ -154,6 +154,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/personagens/descrever-foto", post(personagens::descrever_foto))
         .route("/personagens/de-secundario", post(historias::salvar_secundario))
         .route("/personagens/{slug}", get(personagens::detalhe).post(personagens::salvar_ficha))
+        .route("/personagens/{slug}/apagar", post(personagens::apagar))
         .route("/personagens/{slug}/variantes", post(personagens::criar_variante))
         .route("/personagens/{slug}/variantes/{vslug}/atual", post(personagens::marcar_atual))
         .route("/personagens/{slug}/variantes/{vslug}/refs", post(personagens::adicionar_refs))
