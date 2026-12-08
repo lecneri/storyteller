@@ -119,8 +119,10 @@
       O estilo é escrito como uma direção: “Conte como para uma criança de 5 anos, devagar e com carinho”.</p>
     <div class="grade-form">
       <label class="inteiro">Texto <textarea data-voz-texto rows="4">Era uma vez um menino chamado Pedro, que adorava explorar o parque. — Olha! Um monstro comilão! — gritou Pedro, com os olhos arregalados.</textarea></label>
-      <label>Voz <input data-voz-nome list="vozes-gemini" value="Puck" autocomplete="off">
-        <datalist id="vozes-gemini">{% for (v, jeito) in crate::voz_gemini::VOZES %}<option value="{{ v }}">{{ jeito }}</option>{% endfor %}</datalist></label>
+      <label>Voz ({{ crate::voz_gemini::VOZES.len() }}) <select data-voz-nome>
+        <optgroup label="Femininas">{% for (v, jeito) in crate::voz_gemini::vozes_do_grupo(true) %}<option value="{{ v }}">{{ v }} · {{ jeito }}</option>{% endfor %}</optgroup>
+        <optgroup label="Masculinas">{% for (v, jeito) in crate::voz_gemini::vozes_do_grupo(false) %}<option value="{{ v }}"{% if v == "Puck" %} selected{% endif %}>{{ v }} · {{ jeito }}</option>{% endfor %}</optgroup>
+      </select></label>
       <label>Estilo <input data-voz-estilo value="Conte como um contador de histórias para uma criança de 5 anos, animado e com emoção" autocomplete="off"></label>
     </div>
     <div class="linha">

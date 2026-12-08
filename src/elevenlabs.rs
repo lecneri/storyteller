@@ -40,6 +40,16 @@ fn motivo(status: reqwest::StatusCode, j: &Value) -> String {
     if d["status"] == "quota_exceeded" {
         return "acabaram os créditos do mês na ElevenLabs".into();
     }
+    // Chaves novas da ElevenLabs têm permissões por área: sem a certa, a API responde 401.
+    if d["status"] == "missing_permissions" {
+        return format!(
+            "a chave não tem permissão para isto ({msg}). Na ElevenLabs, em Developers → API keys, edite a chave e libere \
+             “Text to Speech” (Access), “Voices” (Read) e “User” (Read), ou crie uma chave nova com elas"
+        );
+    }
+    if status.as_u16() == 401 {
+        return format!("401: a ElevenLabs recusou a chave ({msg}). Confira se colou a chave inteira e se ela não foi apagada ou desativada");
+    }
     format!("{status}: {msg}")
 }
 
@@ -207,6 +217,15 @@ fn round3(x: f64) -> f64 {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn explica_chave_sem_permissao() {
+        let j = serde_json::json!({ "detail": { "status": "missing_permissions", "message": "The API key you used is missing the permission voices_read" } });
+        let m = motivo(reqwest::StatusCode::UNAUTHORIZED, &j);
+        assert!(m.contains("voices_read") && m.contains("“Voices” (Read)"));
+        let j = serde_json::json!({ "detail": { "status": "invalid_api_key", "message": "Invalid API key" } });
+        assert!(motivo(reqwest::StatusCode::UNAUTHORIZED, &j).contains("recusou a chave"));
+    }
 
     #[test]
     fn junta_letras_em_palavras() {

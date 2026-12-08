@@ -52,6 +52,17 @@ pub const VOZES: &[(&str, &str)] = &[
     ("Sulafat", "calorosa"),
 ];
 
+/// Vozes femininas (as outras são masculinas), para agrupar na lista.
+const FEMININAS: &[&str] = &[
+    "Kore", "Zephyr", "Leda", "Aoede", "Callirrhoe", "Autonoe", "Despina", "Erinome", "Laomedeia", "Achernar", "Gacrux",
+    "Pulcherrima", "Vindemiatrix", "Sulafat",
+];
+
+/// Vozes de um grupo ("feminina" ou "masculina"), para a lista do teste.
+pub fn vozes_do_grupo(feminina: bool) -> Vec<(&'static str, &'static str)> {
+    VOZES.iter().copied().filter(|(v, _)| FEMININAS.contains(v) == feminina).collect()
+}
+
 const MODELO_PADRAO: &str = "gemini-3.8-flash-tts";
 const MODELO_RESERVA: &str = "gemini-3.1-flash-tts-preview";
 
