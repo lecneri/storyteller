@@ -567,19 +567,42 @@ pub async fn publico(State(st): State<AppState>, Path(token): Path<String>) -> R
         .fetch_one(&st.db)
         .await
         .ou_padrao("partilha::publico");
-    let historias: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+    let historias = historias_da_estante_publica(&st, l.item_id).await;
+    render(PaginaPublicaEstante { token, nome, historias })
+}
+
+/// Histórias que um link de estante mostra, na ordem: (id, título, capa).
+async fn historias_da_estante_publica(st: &AppState, estante: Uuid) -> Vec<(Uuid, String, Option<String>)> {
+    sqlx::query_as(
         "SELECT h.id, h.titulo,
                 COALESCE(h.capa::text, (SELECT pg->'midia'->>'id' FROM jsonb_array_elements(h.conteudo->'paginas') pg
                                          WHERE pg->'midia'->>'tipo' LIKE 'image/%' LIMIT 1))
            FROM conteudo.estante_historias eh JOIN conteudo.historias h ON h.id = eh.historia_id
           WHERE eh.estante_id = $1 AND h.visibilidade <> 'privado' AND jsonb_array_length(h.conteudo->'paginas') > 0
-          ORDER BY eh.ordem",
+          ORDER BY eh.ordem, h.criado_em",
     )
-    .bind(l.item_id)
+    .bind(estante)
     .fetch_all(&st.db)
     .await
-    .ou_padrao("partilha::publico");
-    render(PaginaPublicaEstante { token, nome, historias })
+    .ou_padrao("partilha::historias_da_estante_publica")
+}
+
+/// "◀ Anterior / Próxima ▶" no fim de uma história aberta por link de estante (links e capas pelo próprio link).
+async fn vizinhas_publicas(st: &AppState, token: &str, estante: Uuid, historia: Uuid) -> Value {
+    let lista = historias_da_estante_publica(st, estante).await;
+    let ids: Vec<Uuid> = lista.iter().map(|(id, _, _)| *id).collect();
+    if !ids.contains(&historia) {
+        return Value::Null;
+    }
+    let (antes, depois) = player::vizinhas_na_lista(&ids, historia);
+    let item = |i: Option<usize>| {
+        i.map(|i| {
+            let (id, titulo, capa) = &lista[i];
+            json!({ "id": id, "titulo": titulo, "url": format!("/p/{token}/h/{id}"),
+                    "capa": capa.as_ref().map(|c| format!("/p/{token}/midia/{c}")) })
+        })
+    };
+    json!({ "estante": estante, "anterior": item(antes), "proxima": item(depois) })
 }
 
 /// GET /p/{token}/h/{historia}: player público (só vozes genéricas de IA).
@@ -591,11 +614,16 @@ pub async fn publico_historia(State(st): State<AppState>, Path((token, historia)
         return (StatusCode::NOT_FOUND, "História não disponível neste link.").into_response();
     }
     match player::manifest_publico(&st, historia, l.familia_id, &token, l.vozes_familia).await {
-        Ok(Some((titulo, dados))) => render(player::PaginaPlayer {
-            titulo,
-            dados: dados.to_string().replace("</", "<\\/"),
-            voltar: if l.item_tipo == "estante" { format!("/p/{token}") } else { "about:blank".into() },
-        }),
+        Ok(Some((titulo, mut dados))) => {
+            if l.item_tipo == "estante" {
+                dados["vizinhas"] = vizinhas_publicas(&st, &token, l.item_id, historia).await;
+            }
+            render(player::PaginaPlayer {
+                titulo,
+                dados: dados.to_string().replace("</", "<\\/"),
+                voltar: if l.item_tipo == "estante" { format!("/p/{token}") } else { "about:blank".into() },
+            })
+        }
         Ok(None) => (StatusCode::NOT_FOUND, "História não encontrada.").into_response(),
         Err(e) => erro_interno(e),
     }

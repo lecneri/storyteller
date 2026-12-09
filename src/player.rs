@@ -192,7 +192,7 @@ pub struct LerQuery {
 }
 
 /// Posição da história na lista da estante: (anterior, próxima).
-fn vizinhas_na_lista(lista: &[Uuid], atual: Uuid) -> (Option<usize>, Option<usize>) {
+pub fn vizinhas_na_lista(lista: &[Uuid], atual: Uuid) -> (Option<usize>, Option<usize>) {
     match lista.iter().position(|h| *h == atual) {
         Some(i) => (i.checked_sub(1), Some(i + 1).filter(|&j| j < lista.len())),
         None => (None, None),
@@ -200,7 +200,8 @@ fn vizinhas_na_lista(lista: &[Uuid], atual: Uuid) -> (Option<usize>, Option<usiz
 }
 
 /// Anterior e próxima na estante: a pedida (se a história está nela) ou a principal da história.
-/// Só estantes da família; no modo leitura, só as que a criança vê. Histórias sem páginas ficam de fora.
+/// Estantes da família ou compartilhadas com ela (só as histórias que ela pode ler); no modo leitura, só as que
+/// a criança vê. Histórias sem páginas ficam de fora.
 async fn vizinhas(st: &AppState, s: &Sessao, historia: Uuid, pedida: Option<Uuid>) -> Value {
     let principal: Option<Uuid> = sqlx::query_scalar("SELECT estante_principal FROM conteudo.historias WHERE id = $1")
         .bind(historia)
@@ -213,18 +214,22 @@ async fn vizinhas(st: &AppState, s: &Sessao, historia: Uuid, pedida: Option<Uuid
         None => None,
     };
     for estante in [pedida, principal].into_iter().flatten() {
-        let dados: Option<(String, String)> = sqlx::query_as(
-            "SELECT e.slug, e.nome FROM conteudo.estantes e JOIN conteudo.estante_historias eh ON eh.estante_id = e.id
-              WHERE e.id = $1 AND e.familia_id = $2 AND eh.historia_id = $3",
+        let dados: Option<(String, String, Uuid)> = sqlx::query_as(
+            "SELECT e.slug, e.nome, e.familia_id FROM conteudo.estantes e JOIN conteudo.estante_historias eh ON eh.estante_id = e.id
+              WHERE e.id = $1 AND eh.historia_id = $2",
         )
         .bind(estante)
-        .bind(s.familia_id)
         .bind(historia)
         .fetch_optional(&st.db)
         .await
         .ou_padrao("player::vizinhas");
-        let Some((slug, nome)) = dados else { continue };
-        if visiveis.as_ref().is_some_and(|v| !v.contains(&slug)) {
+        let Some((slug, nome, dona)) = dados else { continue };
+        let propria = dona == s.familia_id;
+        // Estante de outra família: só se estiverem conectadas (o que dá para ler é conferido história a história).
+        if !propria && !crate::partilha::conectado(st, dona, s.familia_id).await {
+            continue;
+        }
+        if propria && visiveis.as_ref().is_some_and(|v| !v.contains(&slug)) {
             continue;
         }
         let lista: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
@@ -240,6 +245,16 @@ async fn vizinhas(st: &AppState, s: &Sessao, historia: Uuid, pedida: Option<Uuid
         .fetch_all(&st.db)
         .await
         .ou_padrao("player::vizinhas");
+        let mut lista = lista;
+        if !propria {
+            let mut ok = Vec::new();
+            for item in lista {
+                if item.0 == historia || crate::partilha::pode_ler_historia(st, s.familia_id, item.0).await {
+                    ok.push(item);
+                }
+            }
+            lista = ok;
+        }
         let ids: Vec<Uuid> = lista.iter().map(|(id, _, _)| *id).collect();
         let (antes, depois) = vizinhas_na_lista(&ids, historia);
         let item = |i: Option<usize>| {

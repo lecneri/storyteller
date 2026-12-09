@@ -123,7 +123,7 @@
   function vizinhasUI() {
     const v = dados.vizinhas;
     if (!v || (!v.anterior && !v.proxima)) return null;
-    const livro = (h, rotulo) => el('a', { class: 'livro-vizinho', href: '/ler/' + h.id + '?estante=' + v.estante, title: h.titulo },
+    const livro = (h, rotulo) => el('a', { class: 'livro-vizinho', href: h.url || '/ler/' + h.id + '?estante=' + v.estante, title: h.titulo },
       h.capa ? el('img', { src: h.capa, alt: '' }) : el('div', { class: 'capa-vazia' }, '📖'),
       el('span', {}, el('small', {}, rotulo), el('strong', {}, h.titulo)));
     return el('div', { class: 'vizinhas' },
