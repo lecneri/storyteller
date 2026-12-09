@@ -203,3 +203,13 @@ test('voz do secundário na aba muda a história toda, menos as falas mudadas à
   assert.equal(L.trocarVozDoSecundario(paginas, 'Pirata', null, 'd'), 3);
   assert.equal(paginas[1].blocos[1].quem, 'voz:a');
 });
+
+test('coro: chave igual à do servidor e acompanha a troca de voz do secundário', () => {
+  const b = { quem: 'coro', coro: [{ quem: 'pedro' }, { quem: 'voz:a|-30|0', nome: 'Vampiro' }, { quem: '' }] };
+  assert.equal(L.chaveVoz(b), 'coro:pedro;voz:a|-30|0');
+  const paginas = [{ blocos: [b] }];
+  assert.equal(L.trocarVozDoSecundario(paginas, 'Vampiro', 'a', 'z'), 1);
+  assert.equal(b.coro[1].quem, 'voz:z|-30|0');
+  L.secundarioVirouPersonagem(paginas, 'Vampiro', 'vampiro');
+  assert.deepEqual(b.coro[1], { quem: 'vampiro' });
+});

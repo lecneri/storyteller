@@ -105,6 +105,7 @@
             el('button', { type: 'button', title: 'Subir', onclick: () => mover(pag.blocos, i, -1) }, '↑'),
             el('button', { type: 'button', title: 'Descer', onclick: () => mover(pag.blocos, i, 1) }, '↓'),
             el('button', { type: 'button', title: 'Apagar fala', 'aria-label': 'Apagar fala', onclick: () => apagarFala(pag, i) }, '✕'))),
+        b.quem === 'coro' && estado.narracao !== 'narrador' ? coroUI(b, pag) : null,
         txt, estadoUI(b)));
   }
 
@@ -440,8 +441,8 @@
   // Elas recebem em E o estado e as funções comuns; o que muda de valor (sujo, capa) é lido por E.
   const E = { L, aviso, cenarios, chaveVoz, copiarTexto, ctxImagem, dados, desenhar, el, estado, lugaresFamilia, miniatura, mudou, nomeVoz, pedidoDaPagina, personagem, personagens, postJson, promptImagem, raiz, rascunho, salvar, vozesSistema, promptAnimacao,
     capa: dados.capa || null, get sujo() { return sujo; } };
-  const { previaVoz, avatar, nomeDe, seletorQuem, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora } = window.EditorFalas(E);
-  Object.assign(E, { previaVoz, avatar, nomeDe, seletorQuem, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora });
+  const { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora } = window.EditorFalas(E);
+  Object.assign(E, { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora });
   const partesImagens = window.EditorImagens(E);
   Object.assign(E, partesImagens);
   const { animarUI, animarTodasUI, filaImg, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, loteAtual, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao } = partesImagens;

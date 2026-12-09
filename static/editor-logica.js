@@ -3,6 +3,9 @@
 (function (raiz) {
   // Mesma regra do servidor (Bloco::chave_voz): "pedro", "pedro+ingles" ou "voz:<id>|tom|velocidade".
   function chaveVoz(b) {
+    if (b.quem === 'coro') {
+      return 'coro:' + (b.coro || []).map((m) => m.quem).filter((q) => q && q !== 'coro' && !q.includes(';')).join(';');
+    }
     if (b.quem.startsWith('voz:')) {
       const t = b.tom || 0, v = b.velocidade || 0;
       return t || v ? b.quem + '|' + t + '|' + v : b.quem;
@@ -225,6 +228,13 @@
   function trocarVozDoSecundario(paginas, nome, antiga, nova) {
     let n = 0;
     for (const p of paginas) for (const b of p.blocos || []) {
+      // No coro ele fala junto com a voz nova (mantendo tom/velocidade).
+      for (const m of b.coro || []) {
+        if (m.nome !== nome || !m.quem.startsWith('voz:')) continue;
+        const [id, ...resto] = m.quem.slice(4).split('|');
+        if (antiga && id !== antiga) continue;
+        if (id !== nova) { m.quem = ['voz:' + nova, ...resto].join('|'); n++; }
+      }
       if (b.nome !== nome || !b.quem.startsWith('voz:')) continue;
       if (antiga && b.quem !== 'voz:' + antiga) continue;
       if (b.quem !== 'voz:' + nova) { b.quem = 'voz:' + nova; n++; }
@@ -237,6 +247,7 @@
     for (const p of paginas) {
       for (const b of p.blocos || []) {
         if (b.quem.startsWith('voz:') && b.nome === nome) { b.quem = slug; delete b.nome; delete b.tom; delete b.velocidade; }
+        for (const m of b.coro || []) if (m.quem.startsWith('voz:') && m.nome === nome) { m.quem = slug; delete m.nome; }
       }
       if ((p.secundarios || []).includes(nome)) {
         p.secundarios = p.secundarios.filter((n) => n !== nome);

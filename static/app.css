@@ -219,6 +219,8 @@ body.crianca { background:linear-gradient(180deg,#ffe9c7,#fff8ef 40%); min-heigh
 
 /* Seletor de quem fala (personagens + vozes do sistema, com prévia) */
 .quem-caixa { position:relative; }
+.coro-membros { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:4px 0 6px; }
+.quem-sem-previa { display:inline-block; width:34px; }
 .quem-botao { padding:4px 10px; }
 .quem-lista { position:absolute; z-index:20; top:calc(100% + 4px); left:0; min-width:280px; max-height:360px; overflow:auto; background:var(--cartao); border:1px solid var(--borda); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.25); padding:6px; }
 .quem-grupo { font-size:.75em; text-transform:uppercase; letter-spacing:.05em; color:var(--suave); padding:8px 6px 4px; }

@@ -173,6 +173,17 @@ pub struct Bloco {
     /// Voz gravada pela família para esta fala ("dublagem"): toca no lugar da voz automática.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gravacao: Option<Gravacao>,
+    /// Com quem = "coro": todos falam a mesma frase juntos (cada um com a sua voz, num áudio só).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub coro: Vec<MembroCoro>,
+}
+
+/// Quem fala no coro: o slug do personagem ou "voz:<id>" (com o nome do secundário).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MembroCoro {
+    pub quem: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nome: Option<String>,
 }
 
 /// Áudio gravado no editor (mp3 em midia.arquivos) e a duração em segundos.
@@ -183,8 +194,15 @@ pub struct Gravacao {
 }
 
 impl Bloco {
+    pub fn vazio() -> Self {
+        Bloco { quem: "narrador".into(), texto: String::new(), voz: None, nome: None, tom: None, velocidade: None, gravacao: None, coro: Vec::new() }
+    }
+
     /// Chave da voz do trecho: "pedro" ou "pedro+ingles".
     pub fn chave_voz(&self) -> String {
+        if self.quem == "coro" {
+            return crate::tts::chave_coro(self.coro.iter().map(|m| m.quem.as_str()));
+        }
         if self.quem.starts_with("voz:") {
             let (t, v) = (self.tom.unwrap_or(0), self.velocidade.unwrap_or(0));
             return if t == 0 && v == 0 { self.quem.clone() } else { format!("{}|{t}|{v}", self.quem) };

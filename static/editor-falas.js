@@ -6,6 +6,7 @@ window.EditorFalas = function (E) {
   function avatar(quem, pag) {
     if (quem === 'narrador') return el('div', { class: 'avatar', title: 'Narrador' }, '🎙️');
     if (quem.startsWith('voz:')) return el('div', { class: 'avatar', title: 'Voz do sistema' }, '🎭');
+    if (quem === 'coro') return el('div', { class: 'avatar', title: 'Todos juntos' }, '👥');
     // Foto da variante que está na cena desta página (ex.: Ranger Vermelho), senão a atual.
     const naCena = ((pag && pag.personagens) || []).find((n) => n.slug === quem);
     const src = miniatura(quem, naCena && naCena.variante);
@@ -13,8 +14,38 @@ window.EditorFalas = function (E) {
     return src ? el('img', { class: 'avatar', src, alt: '' }) : el('div', { class: 'avatar' }, emoji);
   }
   const nomeDe = (quem, b) => (quem === 'narrador' ? 'Narrador'
-    : quem.startsWith('voz:') ? ((b && b.nome) || nomeVoz(quem.slice(4)))
+    : quem === 'coro' ? juntarNomes(((b && b.coro) || []).map((m) => nomeDe(m.quem, m)))
+    : quem.startsWith('voz:') ? ((b && b.nome) || nomeVoz(quem.slice(4).split('|')[0]))
     : (personagem(quem) || {}).nome || quem);
+  // Igual ao player (juntar_nomes): "Ana", "Ana e Bia", "Ana, Bia e Caio"; sem ninguém, "Todos juntos".
+  const juntarNomes = (ns) => (!ns.length ? 'Todos juntos' : ns.length === 1 ? ns[0] : ns.slice(0, -1).join(', ') + ' e ' + ns[ns.length - 1]);
+
+  // Coro ("todos falam juntos"): quem pode entrar são os que falam ou aparecem na história.
+  function candidatosCoro(b, pag) {
+    const lista = [];
+    const por = (m) => (m.quem.startsWith('voz:') && m.nome ? 'n:' + m.nome : 'q:' + m.quem.split('|')[0]);
+    const pôr = (m) => { if (m.quem && !lista.some((x) => por(x) === por(m))) lista.push(m); };
+    (b.coro || []).forEach(pôr);
+    for (const p of [pag, ...estado.paginas]) {
+      (p.personagens || []).forEach((n) => pôr({ quem: n.slug }));
+      for (const x of p.blocos || []) {
+        if (x.quem === 'narrador' || x.quem === 'coro') (x.coro || []).forEach(pôr);
+        else if (x.quem.startsWith('voz:')) { if (x.nome) pôr({ quem: chaveVoz(x), nome: x.nome }); }
+        else pôr({ quem: x.quem });
+      }
+    }
+    return { lista, por };
+  }
+  function coroUI(b, pag) {
+    const { lista, por } = candidatosCoro(b, pag);
+    const marcado = (m) => (b.coro || []).some((x) => por(x) === por(m));
+    return el('div', { class: 'coro-membros' }, el('span', { class: 'suave' }, '👥 Falam juntos:'),
+      lista.map((m) => el('button', { type: 'button', class: 'pequeno' + (marcado(m) ? '' : ' secundario'), onclick: () => {
+        b.coro = marcado(m) ? b.coro.filter((x) => por(x) !== por(m)) : [...(b.coro || []), m];
+        mudou(); desenhar();
+      } }, (marcado(m) ? '✓ ' : '+ ') + nomeDe(m.quem, m))),
+      (b.coro || []).length < 2 ? el('span', { class: 'suave' }, 'escolha pelo menos dois') : null);
+  }
 
   // Prévia de uma voz na lista: personagem (com a voz dele) ou voz do sistema.
   async function previaVoz(op, botao) {
@@ -43,6 +74,7 @@ window.EditorFalas = function (E) {
     const ops = [
       { grupo: 'Personagens' },
       { valor: 'narrador', nome: 'Narrador', rot: '🎙️ Narrador' },
+      { valor: 'coro', nome: 'Todos juntos', rot: '👥 Todos juntos (a mesma fala, várias vozes)', semPrevia: true },
       ...personagens.flatMap((p) => {
         const vs = (p.variantes || []).filter((v) => !v.arquivada);
         // Com mais de uma variante, cada uma aparece abaixo do personagem: escolher põe essa variante na cena.
@@ -63,9 +95,14 @@ window.EditorFalas = function (E) {
       ops.map((op) => op.grupo ? el('div', { class: 'quem-grupo' }, op.grupo)
         : el('div', { class: 'quem-op' + (op.variante ? ' quem-sub' : '') + (op.valor === b.quem
             && (op.variante ? (cenaDe(op.valor) || {}).variante === op.variante : !(cenaDe(op.valor) || {}).variante) ? ' ativa' : '') },
-            el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir', onclick: (e) => { e.stopPropagation(); previaVoz(op, e.currentTarget); } }, '▶'),
+            op.semPrevia ? el('span', { class: 'quem-sem-previa' })
+              : el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir', onclick: (e) => { e.stopPropagation(); previaVoz(op, e.currentTarget); } }, '▶'),
             el('button', { type: 'button', class: 'link quem-escolher', onclick: () => {
               if (b.quem !== op.valor) delete b.voz;
+              if (op.valor === 'coro' && b.quem !== 'coro') {
+                // Quem falava entra no coro.
+                b.coro = b.quem === 'narrador' ? [] : [b.quem.startsWith('voz:') ? { quem: chaveVoz(b), nome: b.nome } : { quem: b.quem }];
+              } else if (op.valor !== 'coro') delete b.coro;
               b.quem = op.valor; if (!op.sistema) { delete b.nome; delete b.tom; delete b.velocidade; }
               if (op.variante) {
                 const n = cenaDe(op.valor);
@@ -244,5 +281,5 @@ window.EditorFalas = function (E) {
   }
   const gravandoAgora = () => gravando;
 
-  return { previaVoz, avatar, nomeDe, seletorQuem, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora };
+  return { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora };
 };

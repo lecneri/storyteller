@@ -89,6 +89,31 @@ pub fn voz_direta(chave: &str) -> Option<Voz> {
     VOZES.iter().any(|(v, _)| *v == id).then(|| Voz::nova(id, tom, vel).validada())
 }
 
+/// Chave de voz de um coro: "coro:pedro;voz:pt-BR-AntonioNeural;voz:gemini:Kore".
+pub fn chave_coro<'a>(membros: impl Iterator<Item = &'a str>) -> String {
+    let v: Vec<&str> = membros.filter(|m| !m.is_empty() && *m != "coro" && !m.contains(';')).collect();
+    format!("coro:{}", v.join(";"))
+}
+
+/// Voz de um coro (motor "coro"): as vozes de cada um, resolvidas por `voz_de`, guardadas no id (JSON).
+pub fn voz_coro(chave: &str, voz_de: impl Fn(&str) -> Voz) -> Option<Voz> {
+    let resto = chave.strip_prefix("coro:")?;
+    let membros: Vec<Voz> = resto.split(';').filter(|m| !m.is_empty() && !m.starts_with("coro")).map(&voz_de).collect();
+    Some(match membros.len() {
+        0 => narrador_padrao(),
+        1 => membros.into_iter().next().expect("um"),
+        _ => Voz { motor: "coro".into(), id: json!(membros).to_string(), tom: 0, velocidade: 0, nome: String::new(), reserva: String::new() },
+    })
+}
+
+/// As vozes de quem fala num coro (vazio se não é coro).
+pub fn membros(voz: &Voz) -> Vec<Voz> {
+    if voz.motor != "coro" {
+        return Vec::new();
+    }
+    serde_json::from_str::<Vec<Voz>>(&voz.id).unwrap_or_default().into_iter().map(Voz::validada).filter(|v| v.motor != "coro").collect()
+}
+
 /// Nome curto de uma voz do sistema ("Guy · homem, animado" → "Guy").
 pub fn nome_voz(id: &str) -> String {
     if let Some(g) = id.strip_prefix("gemini:") {
@@ -99,6 +124,9 @@ pub fn nome_voz(id: &str) -> String {
 
 /// Voz genérica (links públicos) de um trecho: `chave` é "narrador", o slug ou "slug+voz-extra".
 pub fn voz_generica(chave: &str, tipo: &str) -> Voz {
+    if let Some(v) = voz_coro(chave, |m| voz_generica(m, "")) {
+        return v;
+    }
     if let Some(v) = voz_direta(chave) {
         // Links públicos não gastam a chave paga: voz do Gemini vira a grátis equivalente.
         if v.motor == "gemini" { v.de_reserva() } else { v }
@@ -146,6 +174,13 @@ impl Voz {
     }
     /// Garante valores aceitos (voz conhecida e ajustes dentro dos limites).
     pub fn validada(mut self) -> Self {
+        if self.motor == "coro" {
+            let ms = membros(&self);
+            if ms.len() < 2 {
+                return ms.into_iter().next().unwrap_or_else(narrador_padrao);
+            }
+            return Voz { motor: "coro".into(), id: json!(ms).to_string(), tom: 0, velocidade: 0, nome: String::new(), reserva: String::new() };
+        }
         if self.motor == "gemini" && crate::voz_gemini::valida(&self.id) {
             self.nome = self.id.clone();
             self.reserva = if crate::voz_gemini::feminina(&self.id) { "pt-BR-ThalitaMultilingualNeural" } else { "pt-BR-AntonioNeural" }.into();
@@ -242,6 +277,9 @@ pub async fn sintetizar(st: &AppState, familia_id: Uuid, familia_slug: &str, tex
     if let Some(a) = do_cache(st, familia_id, &h).await? {
         return Ok(a);
     }
+    if voz.motor == "coro" {
+        return gerar_coro(st, familia_id, familia_slug, texto, voz, &h).await;
+    }
     let reserva;
     let mut voz = voz;
     let mut h = h;
@@ -278,6 +316,51 @@ pub async fn sintetizar(st: &AppState, familia_id: Uuid, familia_slug: &str, tex
         }
     }
     Err(ultima.unwrap_or_else(|| anyhow::anyhow!("falha no TTS")))
+}
+
+/// Coro: a mesma frase em cada voz (cada uma do cache ou gerada), juntas num áudio só, com um pequeno
+/// atraso entre elas para soar como várias pessoas falando juntas.
+async fn gerar_coro(st: &AppState, familia_id: Uuid, familia_slug: &str, texto: &str, voz: &Voz, h: &str) -> anyhow::Result<Audio> {
+    let ms = membros(voz);
+    if ms.is_empty() {
+        bail!("coro sem vozes");
+    }
+    let mut caminhos = Vec::new();
+    for m in &ms {
+        let a = Box::pin(sintetizar(st, familia_id, familia_slug, texto, m)).await?;
+        let c: String = sqlx::query_scalar("SELECT caminho FROM midia.arquivos WHERE id = $1").bind(a.arquivo).fetch_one(&st.db).await?;
+        caminhos.push(st.data_dir.join(c));
+    }
+    let tmp = std::env::temp_dir().join(format!("st-coro-{h}-{}.mp3", Uuid::new_v4()));
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-y", "-v", "error"]);
+    for c in &caminhos {
+        cmd.arg("-i").arg(c);
+    }
+    cmd.args(["-filter_complex", &filtro_coro(caminhos.len()), "-map", "[saida]", "-ar", "24000", "-codec:a", "libmp3lame", "-b:a", "64k"]).arg(&tmp);
+    let saida = cmd.kill_on_drop(true).output().await.context("não consegui juntar as vozes do coro")?;
+    if !saida.status.success() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        bail!("ffmpeg (coro): {}", String::from_utf8_lossy(&saida.stderr).trim());
+    }
+    let bytes = tokio::fs::read(&tmp).await?;
+    let duracao = duracao_arquivo(&tmp).await.unwrap_or(0.0);
+    let _ = tokio::fs::remove_file(&tmp).await;
+    guardar(st, familia_id, familia_slug, h, &bytes, duracao, palavras_estimadas(texto, duracao)).await
+}
+
+/// Filtro do ffmpeg do coro: cada voz entra 80 ms depois da anterior; mistura e iguala o volume.
+pub fn filtro_coro(n: usize) -> String {
+    let mut f = String::new();
+    for i in 0..n {
+        let atraso = i * 80;
+        f.push_str(&format!("[{i}:a]aresample=24000,aformat=channel_layouts=mono,adelay={atraso}:all=1[v{i}];"));
+    }
+    for i in 0..n {
+        f.push_str(&format!("[v{i}]"));
+    }
+    f.push_str(&format!("amix=inputs={n}:duration=longest:normalize=1,loudnorm=I=-16:TP=-1.5:LRA=11[saida]"));
+    f
 }
 
 /// Gera com a própria voz paga (Gemini ou ElevenLabs), sem cair na voz grátis (para os exemplos).
@@ -424,6 +507,9 @@ pub struct VozesFamilia {
 impl VozesFamilia {
     /// `quem` é "narrador", o slug do personagem ou a chave de uma voz extra ("pedro+ingles").
     pub fn de(&self, quem: &str) -> Voz {
+        if let Some(v) = voz_coro(quem, |m| self.de(m)) {
+            return v;
+        }
         if quem == "narrador" {
             return self.narrador.clone();
         }
@@ -467,6 +553,26 @@ pub async fn vozes_da_familia(st: &AppState, familia_id: Uuid) -> anyhow::Result
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn coro_junta_as_vozes() {
+        let chave = chave_coro(["pedro", "voz:pt-BR-AntonioNeural", "coro", ""].into_iter());
+        assert_eq!(chave, "coro:pedro;voz:pt-BR-AntonioNeural");
+        let v = voz_coro(&chave, |m| voz_direta(m).unwrap_or_else(narrador_padrao)).unwrap();
+        assert_eq!(v.motor, "coro");
+        let ms = membros(&v);
+        assert_eq!(ms.len(), 2);
+        assert_eq!(ms[1].id, "pt-BR-AntonioNeural");
+        // Um só vira a voz dele; nenhum, o narrador.
+        assert_eq!(voz_coro("coro:voz:pt-BR-AntonioNeural", |m| voz_direta(m).unwrap()).unwrap().id, "pt-BR-AntonioNeural");
+        assert_eq!(voz_coro("coro:", |_| unreachable!()).unwrap(), narrador_padrao());
+        assert!(voz_coro("pedro", |_| narrador_padrao()).is_none());
+        // Link público: Gemini no coro vira a grátis.
+        let g = voz_generica("coro:voz:gemini:Kore;voz:pt-BR-AntonioNeural", "");
+        assert!(membros(&g).iter().all(|m| m.motor == "edge"));
+        let f = filtro_coro(3);
+        assert!(f.contains("adelay=160:all=1") && f.contains("amix=inputs=3"));
+    }
 
     #[test]
     fn voz_do_gemini_nas_falas() {

@@ -42,6 +42,9 @@ impl Vozes {
     /// `quem`: "narrador", slug ou chave de voz extra ("pedro+ingles").
     fn de(&self, quem: &str, tipo: &str) -> tts::Voz {
         let extra = tts::separar(quem).1.is_some();
+        if let Vozes::Genericas = self {
+            return tts::voz_generica(quem, tipo);
+        }
         if let Some(v) = tts::voz_direta(quem) {
             return v;
         }
@@ -54,10 +57,25 @@ impl Vozes {
                 .find(|(s, _)| s == quem)
                 .map(|(_, voz)| voz.clone())
                 .unwrap_or_else(|| if extra { tts::generica_extra(tipo) } else { tts::voz_por_tipo(tipo) }),
-            Vozes::Genericas if quem == "narrador" || tipo == "narrador" => tts::narrador_padrao(),
-            Vozes::Genericas if extra => tts::generica_extra(tipo),
-            Vozes::Genericas => tts::voz_por_tipo(tipo),
+            Vozes::Genericas => tts::voz_generica(quem, tipo),
         }
+    }
+
+    /// Voz de um trecho; no coro, cada um com a voz dele (`tipo_de` dá o tipo de cada personagem).
+    fn do_trecho(&self, quem: &str, tipo: &str, tipo_de: impl Fn(&str) -> String) -> tts::Voz {
+        if quem.starts_with("coro:") {
+            return tts::voz_coro(quem, |m| self.de(m, &tipo_de(tts::separar(m).0))).unwrap_or_else(tts::narrador_padrao);
+        }
+        self.de(quem, if quem == "narrador" { "narrador" } else { tipo })
+    }
+}
+
+/// "Ana", "Ana e Bia", "Ana, Bia e Caio" (coro sem ninguém: "Todos").
+pub fn juntar_nomes(nomes: &[String]) -> String {
+    match nomes {
+        [] => "Todos".into(),
+        [a] => a.clone(),
+        [inicio @ .., ultimo] => format!("{} e {ultimo}", inicio.join(", ")),
     }
 }
 
@@ -100,20 +118,29 @@ async fn montar(
         let mut blocos = Vec::new();
         for b in p.blocos.iter().filter(|b| !b.texto.trim().is_empty()) {
             let quem = if h.narracao == "narrador" { "narrador".to_string() } else { b.chave_voz() };
-            let (nome, tipo) = match b.quem.strip_prefix("voz:").map(|r| r.split('|').next().unwrap_or(r)) {
-                // Voz do sistema sem personagem: o nome dado no editor (ou o da voz).
-                Some(id) => (b.nome.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| tts::nome_voz(id)), "voz".to_string()),
-                None => nomes
-                    .iter()
-                    .find(|(s, _, _)| *s == b.quem)
-                    .map(|(_, n, t)| (n.clone(), t.clone()))
-                    .unwrap_or_else(|| ("Narrador".into(), "narrador".into())),
+            // (nome, tipo): voz do sistema sem personagem usa o nome dado no editor (ou o da voz).
+            let nome_de = |quem: &str, nome: &Option<String>| -> (String, String) {
+                match quem.strip_prefix("voz:").map(|r| r.split('|').next().unwrap_or(r)) {
+                    Some(id) => (nome.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| tts::nome_voz(id)), "voz".to_string()),
+                    None => nomes
+                        .iter()
+                        .find(|(s, _, _)| *s == quem)
+                        .map(|(_, n, t)| (n.clone(), t.clone()))
+                        .unwrap_or_else(|| ("Narrador".into(), "narrador".into())),
+                }
             };
-            let tipo_voz = if quem == "narrador" { "narrador" } else { tipo.as_str() };
+            let coro = b.quem == "coro";
+            let (nome, tipo) = if coro {
+                let nomes_coro: Vec<String> = b.coro.iter().map(|m| nome_de(&m.quem, &m.nome).0).collect();
+                (juntar_nomes(&nomes_coro), "coro".to_string())
+            } else {
+                nome_de(&b.quem, &b.nome)
+            };
+            let voz_trecho = vozes.do_trecho(&quem, &tipo, |m| nome_de(m, &None).1);
             // Voz gravada pela família vale mais que a automática.
             let audio = match &b.gravacao {
                 Some(g) => Some(tts::Audio { arquivo: g.id, duracao: g.duracao, palavras: tts::palavras_estimadas(b.texto.trim(), g.duracao) }),
-                None => tts::no_cache(st, familia_cache, &b.texto, &vozes.de(&quem, tipo_voz)).await?,
+                None => tts::no_cache(st, familia_cache, &b.texto, &voz_trecho).await?,
             };
             blocos.push(json!({
                 "quem": b.quem, "voz": quem, "nome": nome, "tipo": tipo, "texto": b.texto.trim(),
@@ -162,18 +189,26 @@ pub async fn manifest_publico(st: &AppState, historia: Uuid, dona: Uuid, token: 
 }
 
 /// Voz de um trecho para a família leitora (usada também pelo áudio sob demanda).
-pub async fn voz_para(st: &AppState, familia_leitora: Uuid, historia: Uuid, quem: &str) -> anyhow::Result<tts::Voz> {
-    let vozes = tts::vozes_da_familia(st, familia_leitora).await?;
-    let tipo: String = sqlx::query_scalar(
-        "SELECT p.tipo FROM conteudo.personagens p JOIN conteudo.historias h ON h.familia_id = p.familia_id
-          WHERE h.id = $1 AND p.slug = $2",
+/// Voz de um trecho (a mesma que o player usa): da família leitora ou, sem família (link público), a genérica.
+pub async fn voz_para(st: &AppState, familia_leitora: Option<Uuid>, historia: Uuid, quem: &str) -> anyhow::Result<tts::Voz> {
+    let vozes = match familia_leitora {
+        Some(f) => Vozes::Familia(tts::vozes_da_familia(st, f).await?),
+        None => Vozes::Genericas,
+    };
+    let tipos: Vec<(String, String)> = sqlx::query_as(
+        "SELECT p.slug, p.tipo FROM conteudo.personagens p JOIN conteudo.historias h ON h.familia_id = p.familia_id WHERE h.id = $1",
     )
     .bind(historia)
-    .bind(tts::separar(quem).0)
-    .fetch_optional(&st.db)
-    .await?
-    .unwrap_or_else(|| "narrador".into());
-    Ok(Vozes::Familia(vozes).de(quem, &tipo))
+    .fetch_all(&st.db)
+    .await?;
+    let tipo_de = |slug: &str| -> String {
+        if slug.starts_with("voz:") {
+            return "voz".into();
+        }
+        tipos.iter().find(|(s, _)| s == slug).map(|(_, t)| t.clone()).unwrap_or_else(|| "narrador".into())
+    };
+    let tipo = tipo_de(tts::separar(quem).0);
+    Ok(vozes.do_trecho(quem, &tipo, tipo_de))
 }
 
 #[derive(Template)]
@@ -192,6 +227,15 @@ pub struct LerQuery {
 }
 
 /// Posição da história na lista da estante: (anterior, próxima).
+#[test]
+fn nomes_do_coro() {
+    let n = |v: &[&str]| juntar_nomes(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(n(&[]), "Todos");
+    assert_eq!(n(&["Ana"]), "Ana");
+    assert_eq!(n(&["Ana", "Bia"]), "Ana e Bia");
+    assert_eq!(n(&["Ana", "Bia", "Caio"]), "Ana, Bia e Caio");
+}
+
 pub fn vizinhas_na_lista(lista: &[Uuid], atual: Uuid) -> (Option<usize>, Option<usize>) {
     match lista.iter().position(|h| *h == atual) {
         Some(i) => (i.checked_sub(1), Some(i + 1).filter(|&j| j < lista.len())),

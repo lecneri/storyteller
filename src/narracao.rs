@@ -214,7 +214,7 @@ pub async fn audio_bloco(
         Err(e) => return erro_interno(e.into()),
     };
     let quem = if narracao == "narrador" { "narrador" } else { p.quem.as_str() };
-    let voz = match crate::player::voz_para(&st, s.familia_id, id, quem).await {
+    let voz = match crate::player::voz_para(&st, Some(s.familia_id), id, quem).await {
         Ok(v) => v,
         Err(e) => return erro_interno(e),
     };

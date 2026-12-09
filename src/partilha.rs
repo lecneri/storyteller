@@ -693,21 +693,9 @@ pub async fn publico_audio(State(st): State<AppState>, Path(token): Path<String>
         return StatusCode::NOT_FOUND.into_response();
     };
     let p = PedidoBloco { quem, ..p };
-    let tipo: String = sqlx::query_scalar("SELECT tipo FROM conteudo.personagens WHERE familia_id = $1 AND slug = $2")
-        .bind(l.familia_id)
-        .bind(tts::separar(&p.quem).0)
-        .fetch_optional(&st.db)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let voz = if l.vozes_familia {
-        match player::voz_para(&st, l.familia_id, p.historia, &p.quem).await {
-            Ok(v) => v,
-            Err(_) => tts::voz_generica(&p.quem, &tipo),
-        }
-    } else {
-        tts::voz_generica(&p.quem, &tipo)
+    let voz = match player::voz_para(&st, l.vozes_familia.then_some(l.familia_id), p.historia, &p.quem).await {
+        Ok(v) => v,
+        Err(_) => tts::voz_generica(&p.quem, ""),
     };
     let slug: String = sqlx::query_scalar("SELECT slug FROM acesso.familias WHERE id = $1")
         .bind(l.familia_id)

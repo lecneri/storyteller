@@ -47,6 +47,15 @@ pub fn tirar_da_historia(c: &mut Value, slug: &str, nome: &str, descricao: &str,
                 }
                 na_pagina = true;
             }
+            // No coro, ele continua falando junto, com a mesma voz (e o tom/velocidade dela).
+            for m in b["coro"].as_array_mut().into_iter().flatten() {
+                if m["quem"] == slug {
+                    let (t, v) = if voz.motor == "edge" { (voz.tom, voz.velocidade) } else { (0, 0) };
+                    m["quem"] = json!(if t == 0 && v == 0 { quem.clone() } else { format!("{quem}|{t}|{v}") });
+                    m["nome"] = json!(nome);
+                    na_pagina = true;
+                }
+            }
         }
         if na_pagina {
             mudou = true;

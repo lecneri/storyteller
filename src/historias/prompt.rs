@@ -3,9 +3,16 @@
 use serde_json::{json, Value};
 
 use super::deteccao::PersonagemIA;
-use super::{faixa_texto, regras_faixa, Bloco, Conteudo, NaCena, Secundario, ANIMACOES, FAIXAS};
+use super::{faixa_texto, regras_faixa, Bloco, Conteudo, MembroCoro, NaCena, Secundario, ANIMACOES, FAIXAS};
 
 pub fn schema_historia() -> Value {
+    // À parte: o json! inteiro passa do limite de recursão da macro.
+    let coro = json!({
+        "type": "array", "description": "só com quem = \"coro\": quem fala junto; senão []",
+        "items": { "type": "object", "additionalProperties": false, "required": ["quem", "nome"],
+                   "properties": { "quem": { "type": "string", "description": "slug do personagem ou \"voz:<id>\" do secundário" },
+                                   "nome": { "type": "string", "description": "nome do secundário (com voz:<id>); senão \"\"" } } }
+    });
     json!({
         "type": "object",
                     "additionalProperties": false,
@@ -63,12 +70,13 @@ pub fn schema_historia() -> Value {
                             "items": {
                                 "type": "object",
                     "additionalProperties": false,
-                                "required": ["quem", "texto", "voz", "nome", "tom", "velocidade"],
+                                "required": ["quem", "texto", "voz", "nome", "tom", "velocidade", "coro"],
                                 "properties": { "quem": { "type": "string" }, "texto": { "type": "string" },
                                                 "voz": { "type": "string", "description": "\"\" (voz normal) ou o slug da voz extra do personagem" },
                                                 "nome": { "type": "string", "description": "só com quem = \"voz:<id>\": nome do personagem secundário; senão \"\"" },
                                                 "tom": { "type": "integer", "description": "só com quem = \"voz:<id>\": -60 (grave) a 60 (agudo); senão 0" },
-                                                "velocidade": { "type": "integer", "description": "só com quem = \"voz:<id>\": -40 a 40 (%); senão 0" } }
+                                                "velocidade": { "type": "integer", "description": "só com quem = \"voz:<id>\": -40 a 40 (%); senão 0" },
+                                                "coro": coro }
                             }
                         }
                     }
@@ -167,7 +175,10 @@ pub fn montar_prompt(
          e não use para ele a mesma voz de outro secundário. Vozes marcadas \"só inglês\" apenas para falas em inglês; \
          se um secundário falar português E palavras em outra língua, use uma voz Multilingual (as que não dizem \"BR\" nem \"só inglês\"), \
          porque as vozes brasileiras sem \"Multilingual\" pronunciam mal outras línguas. \
-         Nos blocos dos personagens com ficha e do narrador: nome = \"\", tom = 0, velocidade = 0."
+         Nos blocos dos personagens com ficha e do narrador: nome = \"\", tom = 0, velocidade = 0. \
+         Quando VÁRIOS falam a mesma coisa ao mesmo tempo (\"todos gritaram\", \"responderam juntos\"), use UM bloco com quem = \"coro\", \
+         o texto da fala e \"coro\" com cada um que fala ({quem: slug, nome: \"\"} ou {quem: \"voz:<id>\" do secundário, nome: nome dele}), \
+         em vez de pôr a fala só em um deles. Nos outros blocos, coro = []."
     };
     let briefing = if briefing.trim().is_empty() {
         "(sem briefing: invente uma história divertida com os personagens disponíveis)".to_string()
@@ -390,6 +401,7 @@ pub fn normalizar(mut c: Conteudo, narracao: &str, citados: &[NaCena], todos: &[
         }
     }
     c.paginas.retain(|p| !p.blocos.is_empty());
+    acertar_vozes_do_coro(&mut c.paginas);
     c
 }
 
@@ -423,6 +435,34 @@ fn secundarios_na_cena(pedidos: &[String], nomes: &[String]) -> Vec<String> {
 /// os demais perdem esses campos, `quem` desconhecido vira narrador e voz extra inexistente sai.
 fn normalizar_bloco(b: &mut Bloco, narracao: &str, citados: &[NaCena], todos: &[PersonagemIA]) {
     b.texto = b.texto.trim().to_string();
+    if b.quem == "coro" && narracao != "narrador" {
+        let coro = std::mem::take(&mut b.coro);
+        for mut m in coro {
+            // Secundário com tom/velocidade: "voz:<id>|tom|velocidade".
+            let mut partes = m.quem.trim().split('|');
+            let quem = partes.next().unwrap_or_default().to_string();
+            let mut num = || partes.next().and_then(|x| x.parse::<i32>().ok()).filter(|x| *x != 0);
+            let (tom, velocidade) = (num(), num());
+            let mut x = Bloco { quem, nome: m.nome.take(), tom, velocidade, ..Bloco::vazio() };
+            normalizar_bloco(&mut x, narracao, citados, todos);
+            let chave = x.chave_voz();
+            if x.quem != "narrador" && !chave.contains(';') && !b.coro.iter().any(|c| c.quem == chave) {
+                b.coro.push(MembroCoro { quem: chave, nome: x.nome });
+            }
+        }
+        (b.voz, b.nome, b.tom, b.velocidade) = (None, None, None, None);
+        // Coro de um só vira a fala dele; sem ninguém, narrador.
+        if b.coro.len() < 2 {
+            let um = b.coro.pop();
+            let mut partes = um.as_ref().map_or("narrador", |m| m.quem.as_str()).split('|');
+            b.quem = partes.next().unwrap_or("narrador").to_string();
+            b.tom = partes.next().and_then(|x| x.parse().ok());
+            b.velocidade = partes.next().and_then(|x| x.parse().ok());
+            b.nome = um.and_then(|m| m.nome);
+        }
+        return;
+    }
+    b.coro.clear();
     let sistema = b.quem.strip_prefix("voz:").is_some_and(|id| {
         crate::tts::VOZES.iter().any(|(v, _)| *v == id) || id.strip_prefix("gemini:").is_some_and(crate::voz_gemini::valida)
     });
@@ -445,10 +485,29 @@ fn normalizar_bloco(b: &mut Bloco, narracao: &str, citados: &[NaCena], todos: &[
     }
 }
 
+/// No coro, o secundário fala com a mesma voz (e tom/velocidade) das falas dele na história.
+fn acertar_vozes_do_coro(paginas: &mut [super::Pagina]) {
+    let vozes: Vec<(String, String)> = paginas
+        .iter()
+        .flat_map(|p| &p.blocos)
+        .filter(|b| b.quem.starts_with("voz:"))
+        .filter_map(|b| Some((b.nome.clone()?, b.chave_voz())))
+        .collect();
+    for b in paginas.iter_mut().flat_map(|p| &mut p.blocos) {
+        for m in &mut b.coro {
+            if let Some((_, chave)) = m.nome.as_ref().and_then(|n| vozes.iter().find(|(v, _)| v == n)) {
+                if m.quem.starts_with("voz:") {
+                    m.quem = chave.clone();
+                }
+            }
+        }
+    }
+}
+
 /// Modo "só narrador": a página vira um bloco único com todo o texto.
 fn juntar_em_narrador(blocos: &[Bloco]) -> Bloco {
     let texto = blocos.iter().map(|b| b.texto.as_str()).collect::<Vec<_>>().join(" ");
-    Bloco { quem: "narrador".into(), texto, voz: None, nome: None, tom: None, velocidade: None, gravacao: None }
+    Bloco { quem: "narrador".into(), texto, ..Bloco::vazio() }
 }
 
 
@@ -512,11 +571,45 @@ mod testes {
     }
 
     fn bloco(quem: &str, texto: &str) -> Bloco {
-        Bloco { quem: quem.into(), texto: texto.into(), voz: None, nome: None, tom: None, velocidade: None, gravacao: None }
+        Bloco { quem: quem.into(), texto: texto.into(), ..Bloco::vazio() }
     }
 
     fn cena(slug: &str) -> NaCena {
         NaCena { slug: slug.into(), variante: None, voz: None, misto: false, tambem: vec![] }
+    }
+
+    #[test]
+    fn coro_so_com_quem_esta_na_cena() {
+        let citados = vec![cena("pedro")];
+        let membro = |q: &str, n: &str| MembroCoro { quem: q.into(), nome: (!n.is_empty()).then(|| n.into()) };
+        let mut b = Bloco {
+            quem: "coro".into(),
+            texto: " Buuu! ".into(),
+            coro: vec![membro("pedro", ""), membro("pedro", ""), membro("ana", ""), membro("voz:pt-BR-AntonioNeural", " Vampiro "), membro("voz:xx", "X")],
+            ..Bloco::vazio()
+        };
+        normalizar_bloco(&mut b, "personagens", &citados, &[]);
+        assert_eq!((b.quem.as_str(), b.texto.as_str()), ("coro", "Buuu!"));
+        assert_eq!(b.coro, vec![membro("pedro", ""), membro("voz:pt-BR-AntonioNeural", "Vampiro")]);
+        // Sobrou um: vira a fala dele.
+        let mut b = Bloco { quem: "coro".into(), texto: "Oi".into(), coro: vec![membro("voz:pt-BR-AntonioNeural", "Vampiro"), membro("ana", "")], ..Bloco::vazio() };
+        normalizar_bloco(&mut b, "personagens", &citados, &[]);
+        assert_eq!((b.quem.as_str(), b.nome.as_deref(), b.coro.len()), ("voz:pt-BR-AntonioNeural", Some("Vampiro"), 0));
+        // Secundário com tom/velocidade continua com eles.
+        let mut b = Bloco { quem: "coro".into(), texto: "Oi".into(), coro: vec![membro("voz:pt-BR-AntonioNeural|-30|0", "Vampiro"), membro("pedro", "")], ..Bloco::vazio() };
+        normalizar_bloco(&mut b, "personagens", &citados, &[]);
+        assert_eq!(b.coro[0].quem, "voz:pt-BR-AntonioNeural|-30|0");
+        // A voz do secundário no coro é a das falas dele.
+        let mut paginas = vec![super::super::Pagina { blocos: vec![
+            Bloco { quem: "voz:pt-BR-AntonioNeural".into(), nome: Some("Vampiro".into()), tom: Some(-40), texto: "x".into(), ..Bloco::vazio() },
+            Bloco { quem: "coro".into(), texto: "y".into(), coro: vec![membro("voz:pt-BR-AntonioNeural", "Vampiro"), membro("pedro", "")], ..Bloco::vazio() },
+        ], ..Default::default() }];
+        acertar_vozes_do_coro(&mut paginas);
+        assert_eq!(paginas[0].blocos[1].coro[0].quem, "voz:pt-BR-AntonioNeural|-40|0");
+        // Fala normal não leva coro.
+        let mut b = Bloco { quem: "pedro".into(), texto: "Oi".into(), coro: vec![membro("ana", "")], ..Bloco::vazio() };
+        normalizar_bloco(&mut b, "personagens", &citados, &[]);
+        assert!(b.coro.is_empty());
     }
 
     fn conteudo(blocos: Vec<Bloco>) -> Conteudo {
