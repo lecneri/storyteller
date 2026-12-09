@@ -254,22 +254,46 @@ window.EditorPaineis = function (E) {
       } }, '＋ Adicionar'));
   }
 
+  // Voz do personagem da ficha só nesta história ("" = a da ficha). As falas dele (e os coros) usam essa voz.
+  function vozNaHistoriaUI(p) {
+    const opcoes = (gemini) => vozesSistema.filter((v) => v.id.startsWith('gemini:') === gemini)
+      .map((v) => el('option', { value: v.id }, (gemini ? '✨ ' : '🗣️ ') + v.nome));
+    const sel = el('select', { title: 'Voz de ' + p.nome + ' só nesta história', onchange: () => {
+      if (sel.value) estado.vozes[p.slug] = sel.value; else delete estado.vozes[p.slug];
+      mudou(); desenhar();
+      aviso(p.nome + (sel.value ? ' com voz própria nesta história. Gere a narração para ouvir.' : ' volta a usar a voz da ficha.'), 4000);
+    } },
+      el('option', { value: '' }, '🗣️ Voz da ficha'),
+      el('optgroup', { label: 'Vozes grátis' }, opcoes(false)),
+      vozesSistema.some((v) => v.id.startsWith('gemini:')) ? el('optgroup', { label: 'Gemini (pagas, mais expressivas)' }, opcoes(true)) : null);
+    sel.value = estado.vozes[p.slug] || '';
+    return el('span', { class: 'linha-voz' }, sel,
+      el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir esta voz', onclick: (e) => sel.value
+        ? previaVoz({ sistema: sel.value }, e.currentTarget)
+        : previaVoz({ valor: p.slug, nome: p.nome }, e.currentTarget) }, '▶'));
+  }
+
   // Personagens conhecidos (da família) nesta história: trocar a variante troca em todas as páginas em que ele aparece.
   let conhecidosAberto = false;
   function conhecidosUI() {
     const usados = [];
-    for (const pg of estado.paginas) for (const n of pg.personagens || []) {
-      const p = personagem(n.slug);
-      if (!p) continue;
+    const usar = (slug) => {
+      const p = personagem(slug);
+      if (!p) return null;
       let u = usados.find((x) => x.p === p);
       if (!u) usados.push(u = { p, cenas: [] });
-      u.cenas.push(n);
+      return u;
+    };
+    for (const pg of estado.paginas) {
+      for (const n of pg.personagens || []) { const u = usar(n.slug); if (u) u.cenas.push(n); }
+      // Quem só fala (sem estar na cena) também aparece, para a voz.
+      for (const b of pg.blocos || []) [b.quem, ...(b.coro || []).map((m) => m.quem)].forEach(usar);
     }
     if (!usados.length) return null;
     const nomeVar = (p, slug) => ((p.variantes || []).find((v) => v.slug === slug) || {}).nome || slug;
     const det = el('details', { class: 'memoria', open: conhecidosAberto },
       el('summary', {}, '👥 Personagens conhecidos (' + usados.length + ')'),
-      el('p', { class: 'suave' }, 'A variante escolhida aqui vale em todas as páginas em que o personagem aparece. Uma página específica dá para ajustar na lateral dela.'),
+      el('p', { class: 'suave' }, 'A variante escolhida aqui vale em todas as páginas em que o personagem aparece. Uma página específica dá para ajustar na lateral dela. A voz escolhida aqui vale só nesta história; a ficha não muda.'),
       usados.map(({ p, cenas }) => {
         const vs = (p.variantes || []).filter((v) => !v.arquivada);
         // Sem variante na página vale a atual do personagem.
@@ -278,7 +302,7 @@ window.EditorPaineis = function (E) {
         const varias = conta.size > 1;
         const unica = varias ? '' : [...conta.keys()][0];
         const src = miniatura(p.slug, varias ? null : unica);
-        const sel = vs.length ? el('select', { title: 'Variante em todas as páginas', onchange: (e) => {
+        const sel = vs.length && cenas.length ? el('select', { title: 'Variante em todas as páginas', onchange: (e) => {
             if (!e.target.value) return;
             cenas.forEach((n) => { n.variante = e.target.value; });
             mudou(); desenhar();
@@ -289,7 +313,8 @@ window.EditorPaineis = function (E) {
             .map((v) => el('option', { value: v.slug, selected: !varias && v.slug === unica }, v.nome + (v.arquivada ? ' (arquivada)' : '')))) : null;
         return el('div', { class: 'linha conhecido' },
           src ? el('img', { src, alt: '', class: 'chip-img' }) : null,
-          el('strong', {}, p.nome), el('small', { class: 'suave' }, cenas.length + ' página' + (cenas.length === 1 ? '' : 's')), sel);
+          el('strong', {}, p.nome), el('small', { class: 'suave' }, cenas.length + ' página' + (cenas.length === 1 ? '' : 's')), sel,
+          estado.narracao === 'narrador' ? null : vozNaHistoriaUI(p));
       }));
     det.addEventListener('toggle', () => { conhecidosAberto = det.open; });
     return det;

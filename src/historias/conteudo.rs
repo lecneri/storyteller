@@ -39,6 +39,33 @@ pub struct Conteudo {
     /// Lugares só desta história (inventados pela IA ou à mão), com a descrição fixa para as ilustrações.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lugares: Vec<LugarHistoria>,
+    /// Voz de um personagem da ficha só nesta história: slug → voz do sistema ("pt-BR-…Neural" ou "gemini:Kore").
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub vozes: std::collections::BTreeMap<String, String>,
+}
+
+impl Conteudo {
+    /// Chave da voz de uma fala nesta história: personagem com voz trocada na história fala com ela
+    /// (a voz extra pedida na fala, ex.: inglês, continua valendo).
+    pub fn chave_voz(&self, b: &Bloco) -> String {
+        if b.quem == "coro" {
+            let ms: Vec<String> = b.coro.iter().map(|m| self.trocada(&m.quem).unwrap_or_else(|| m.quem.clone())).collect();
+            return crate::tts::chave_coro(ms.iter().map(String::as_str));
+        }
+        if b.voz.as_deref().is_none_or(str::is_empty) {
+            if let Some(v) = self.trocada(&b.quem) {
+                return v;
+            }
+        }
+        b.chave_voz()
+    }
+
+    fn trocada(&self, quem: &str) -> Option<String> {
+        if quem == "narrador" || quem == "coro" || quem.starts_with("voz:") {
+            return None;
+        }
+        self.vozes.get(quem).filter(|v| crate::tts::voz_do_sistema(v)).map(|v| format!("voz:{v}"))
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -233,6 +260,17 @@ mod testes {
 
     fn bloco(v: serde_json::Value) -> Bloco {
         serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn voz_trocada_so_nesta_historia() {
+        let c: Conteudo = serde_json::from_value(json!({ "vozes": { "pedro": "gemini:Kore", "ana": "inventada" } })).unwrap();
+        assert_eq!(c.chave_voz(&bloco(json!({ "quem": "pedro", "texto": "" }))), "voz:gemini:Kore");
+        // Voz extra pedida na fala continua; voz inválida é ignorada; quem não foi trocado fica igual.
+        assert_eq!(c.chave_voz(&bloco(json!({ "quem": "pedro", "voz": "ingles", "texto": "" }))), "pedro+ingles");
+        assert_eq!(c.chave_voz(&bloco(json!({ "quem": "ana", "texto": "" }))), "ana");
+        assert_eq!(c.chave_voz(&bloco(json!({ "quem": "narrador", "texto": "" }))), "narrador");
+        assert_eq!(c.chave_voz(&bloco(json!({ "quem": "coro", "texto": "", "coro": [{ "quem": "pedro" }, { "quem": "ana" }] }))), "coro:voz:gemini:Kore;ana");
     }
 
     #[test]

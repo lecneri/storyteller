@@ -463,9 +463,7 @@ fn normalizar_bloco(b: &mut Bloco, narracao: &str, citados: &[NaCena], todos: &[
         return;
     }
     b.coro.clear();
-    let sistema = b.quem.strip_prefix("voz:").is_some_and(|id| {
-        crate::tts::VOZES.iter().any(|(v, _)| *v == id) || id.strip_prefix("gemini:").is_some_and(crate::voz_gemini::valida)
-    });
+    let sistema = b.quem.strip_prefix("voz:").is_some_and(crate::tts::voz_do_sistema);
     if sistema && narracao != "narrador" {
         b.nome = b.nome.take().map(|n| n.trim().chars().take(40).collect::<String>()).filter(|n| !n.is_empty());
         b.tom = b.tom.map(|t| t.clamp(-60, 60)).filter(|t| *t != 0);

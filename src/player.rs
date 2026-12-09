@@ -117,7 +117,7 @@ async fn montar(
     for (pi, p) in c.paginas.iter().enumerate() {
         let mut blocos = Vec::new();
         for b in p.blocos.iter().filter(|b| !b.texto.trim().is_empty()) {
-            let quem = if h.narracao == "narrador" { "narrador".to_string() } else { b.chave_voz() };
+            let quem = if h.narracao == "narrador" { "narrador".to_string() } else { c.chave_voz(b) };
             // (nome, tipo): voz do sistema sem personagem usa o nome dado no editor (ou o da voz).
             let nome_de = |quem: &str, nome: &Option<String>| -> (String, String) {
                 match quem.strip_prefix("voz:").map(|r| r.split('|').next().unwrap_or(r)) {

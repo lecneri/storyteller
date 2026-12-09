@@ -10,6 +10,7 @@
     paginas: (dados.conteudo && dados.conteudo.paginas) || [],
     // Personagens só desta história: [{nome, descricao}] (aparência fixa para os prompts de imagem).
     secundarios: (dados.conteudo && dados.conteudo.secundarios) || [],
+    vozes: (dados.conteudo && dados.conteudo.vozes) || {},
     // Lugares só desta história: [{nome, descricao}]. Os da família vêm em dados.lugares.
     lugares: (dados.conteudo && dados.conteudo.lugares) || [],
   };
@@ -302,7 +303,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ titulo: estado.titulo, narracao: estado.narracao, faixa: estado.faixa, versao: porCima ? null : versao,
-          conteudo: { paginas: estado.paginas, secundarios: estado.secundarios, lugares: estado.lugares } }),
+          conteudo: { paginas: estado.paginas, secundarios: estado.secundarios, lugares: estado.lugares, vozes: estado.vozes } }),
       });
       const j = await r.json().catch(() => null);
       // Sem sessão o servidor manda para a tela de entrar: isso não é "salvo".

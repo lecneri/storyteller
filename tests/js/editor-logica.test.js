@@ -213,3 +213,11 @@ test('coro: chave igual à do servidor e acompanha a troca de voz do secundário
   L.secundarioVirouPersonagem(paginas, 'Vampiro', 'vampiro');
   assert.deepEqual(b.coro[1], { quem: 'vampiro' });
 });
+
+test('voz trocada só nesta história: mesma chave do servidor', () => {
+  const vozes = { pedro: 'gemini:Kore' };
+  assert.equal(L.chaveVoz({ quem: 'pedro' }, vozes), 'voz:gemini:Kore');
+  assert.equal(L.chaveVoz({ quem: 'pedro', voz: 'ingles' }, vozes), 'pedro+ingles');
+  assert.equal(L.chaveVoz({ quem: 'ana' }, vozes), 'ana');
+  assert.equal(L.chaveVoz({ quem: 'coro', coro: [{ quem: 'pedro' }, { quem: 'ana' }] }, vozes), 'coro:voz:gemini:Kore;ana');
+});

@@ -1,11 +1,14 @@
 // Regras do editor sem tela (testadas com `node --test tests/js`): chave da voz de cada fala,
 // referências e prompts de imagem, e secundário → personagem. No navegador: window.EditorLogica.
 (function (raiz) {
-  // Mesma regra do servidor (Bloco::chave_voz): "pedro", "pedro+ingles" ou "voz:<id>|tom|velocidade".
-  function chaveVoz(b) {
+  // Mesma regra do servidor (Conteudo::chave_voz): "pedro", "pedro+ingles" ou "voz:<id>|tom|velocidade".
+  // `vozes`: voz de personagem da ficha trocada só nesta história (slug → id da voz do sistema).
+  function chaveVoz(b, vozes) {
+    const trocada = (q) => (vozes && vozes[q] && q !== 'narrador' && q !== 'coro' && !q.startsWith('voz:') ? 'voz:' + vozes[q] : null);
     if (b.quem === 'coro') {
-      return 'coro:' + (b.coro || []).map((m) => m.quem).filter((q) => q && q !== 'coro' && !q.includes(';')).join(';');
+      return 'coro:' + (b.coro || []).map((m) => trocada(m.quem) || m.quem).filter((q) => q && q !== 'coro' && !q.includes(';')).join(';');
     }
+    if (!b.voz && trocada(b.quem)) return trocada(b.quem);
     if (b.quem.startsWith('voz:')) {
       const t = b.tom || 0, v = b.velocidade || 0;
       return t || v ? b.quem + '|' + t + '|' + v : b.quem;

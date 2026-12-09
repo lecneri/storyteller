@@ -89,6 +89,11 @@ pub fn voz_direta(chave: &str) -> Option<Voz> {
     VOZES.iter().any(|(v, _)| *v == id).then(|| Voz::nova(id, tom, vel).validada())
 }
 
+/// Id de voz do sistema que dá para usar direto: grátis da lista ou do Gemini ("gemini:<nome>").
+pub fn voz_do_sistema(id: &str) -> bool {
+    VOZES.iter().any(|(v, _)| *v == id) || id.strip_prefix("gemini:").is_some_and(crate::voz_gemini::valida)
+}
+
 /// Chave de voz de um coro: "coro:pedro;voz:pt-BR-AntonioNeural;voz:gemini:Kore".
 pub fn chave_coro<'a>(membros: impl Iterator<Item = &'a str>) -> String {
     let v: Vec<&str> = membros.filter(|m| !m.is_empty() && *m != "coro" && !m.contains(';')).collect();

@@ -95,6 +95,8 @@ pub fn processar(p: &Preparo, atual: &Value, resposta: &Value) -> anyhow::Result
     let mut c = normalizar(c, &p.narracao, &p.citados, &p.todos);
     super::prompt::ajustar_lugares(&mut c, &p.lugares);
     manter_gravacoes(&mut c, &antigas);
+    // As vozes trocadas na história não passam pela IA.
+    c.vozes = serde_json::from_value(atual["vozes"].clone()).unwrap_or_default();
     if c.paginas.is_empty() {
         anyhow::bail!("a IA devolveu uma história vazia");
     }
