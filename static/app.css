@@ -394,3 +394,13 @@ a.linha-familia:hover { border-color:var(--cor); }
 .aviso-pago.piscar { animation:piscar-aviso .4s ease 3; }
 @keyframes piscar-aviso { 50% { background:rgba(224,160,32,.45); } }
 .aviso-pago .linha button { white-space:normal; }
+
+/* Celular (fonte grande, nomes compridos): nada estica a página para o lado. O que não couber quebra linha
+   dentro da própria caixa; a página nunca arrasta para o lado (a barra de baixo ficava cortada). */
+html, body { overflow-x:clip; }
+.pagina, .bloco, .lateral, .kit, .memoria { overflow-wrap:anywhere; }
+.kit, .previa-box { grid-template-columns:minmax(0,1fr); }
+.kit > *, .previa-box > *, .memoria > * { min-width:0; max-width:100%; }
+.linha-voz { display:inline-flex; gap:4px; align-items:center; max-width:100%; min-width:0; }
+.linha-voz select { flex:1 1 auto; min-width:0; }
+.chip { max-width:100%; }
