@@ -152,7 +152,9 @@ async fn montar(
         }
         paginas.push(json!({
             "musica": musicas[pi].as_ref().map(|(m, _)| url(m)),
-            "midia": p.midia.as_ref().map(|m| json!({ "url": url(&m.id), "tipo": m.tipo })),
+            // Página animada: a imagem parada vira a capa do vídeo (aparece enquanto carrega ou se o celular não tocar).
+            "midia": p.midia.as_ref().map(|m| json!({ "url": url(&m.id), "tipo": m.tipo,
+                                                      "capa": p.imagem.as_ref().filter(|_| m.tipo.starts_with("video/")).map(|i| url(&i.id)) })),
             "animacao": p.animacao.clone().unwrap_or_else(|| "nenhuma".into()),
             "som": p.som.unwrap_or(true),
             "blocos": blocos,

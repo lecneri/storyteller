@@ -226,7 +226,8 @@ window.EditorImagens = function (E) {
     if (!pag.midia) return null;
     const src = '/midia/' + pag.midia.id;
     const midia = pag.midia.tipo.startsWith('video/')
-      ? el('video', { src, autoplay: true, loop: true, muted: true, playsinline: true, class: 'previa' })
+      ? el('video', { src, autoplay: true, loop: true, muted: true, playsinline: true, preload: 'metadata', class: 'previa',
+          poster: pag.imagem ? '/midia/' + pag.imagem.id : null })
       : el('img', { src, alt: '', class: 'previa' });
     if (midia.tagName === 'VIDEO') midia.muted = true;
     return el('div', { class: 'previa-box' }, midia,
@@ -234,12 +235,15 @@ window.EditorImagens = function (E) {
         if (confirm('Tirar a mídia desta página?')) { delete pag.midia; mudou(); desenhar(); }
       } }, 'remover'));
   }
-  // Imagem/GIF ou vídeo (mudo, em loop) da página.
-  function midiaEl(m) {
+  // Imagem/GIF ou vídeo (mudo, em loop) da página. `imagem`: a imagem parada da página animada, que vira a capa do
+  // vídeo (o celular nem sempre toca vários vídeos de uma vez). Na miniatura, só a imagem parada (sem vídeo).
+  function midiaEl(m, imagem, miniatura) {
     if (!m) return null;
     const src = '/midia/' + m.id;
     if (!m.tipo.startsWith('video/')) return el('img', { src, alt: '' });
-    const v = el('video', { src, autoplay: true, loop: true, muted: true, playsinline: true });
+    const poster = imagem ? '/midia/' + imagem.id : null;
+    if (miniatura) return poster ? el('img', { src: poster, alt: '' }) : el('video', { src: src + '#t=0.1', muted: true, playsinline: true, preload: 'metadata' });
+    const v = el('video', { src, autoplay: true, loop: true, muted: true, playsinline: true, preload: 'metadata', poster });
     v.muted = true;
     return v;
   }

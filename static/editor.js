@@ -164,7 +164,7 @@
             el('a', { href: '/midia/' + r.ref, download: (r.num + '-' + r.nome).replace(/\s+/g, '-') }, '⬇')))
       : el('figure', { class: 'mini sem' }, el('div', { class: 'mini-desc' }, '📝'), el('figcaption', {}, r.nome, el('br'), el('small', { class: 'suave' }, 'só descrição'))));
 
-    const palco = el('div', { class: 'palco' + (pag.midia ? '' : ' vazio') }, midiaEl(pag.midia) || el('span', {}, '🖼️'));
+    const palco = el('div', { class: 'palco' + (pag.midia ? '' : ' vazio') }, midiaEl(pag.midia, pag.imagem) || el('span', {}, '🖼️'));
 
     const prompt = promptImagem(pag);
     const caixaPrompt = el('textarea', { readonly: true, class: 'prompt', title: 'Clique para ver o prompt inteiro' });
@@ -252,7 +252,7 @@
     };
     const tiras = estado.paginas.map((p, i) => el('button', { type: 'button', title: 'Página ' + (i + 1),
       class: 'tira ' + cor(i) + (i === atual ? ' ativa' : ''), onclick: () => ir(i) },
-      midiaEl(p.midia),
+      midiaEl(p.midia, p.imagem, true),
       el('span', {}, String(i + 1))));
     // Depois de desenhada, a barra rola sozinha até a miniatura da página atual.
     requestAnimationFrame(() => centrarTira(false));

@@ -98,7 +98,7 @@
   function midiaUI(m) {
     if (!m) return el('div', { class: 'sem-imagem' }, '🖼️');
     if (m.tipo.startsWith('video/')) {
-      const v = el('video', { src: m.url, autoplay: true, loop: true, playsinline: true });
+      const v = el('video', { src: m.url, autoplay: true, loop: true, playsinline: true, poster: m.capa || null });
       v.muted = true;
       return v;
     }
