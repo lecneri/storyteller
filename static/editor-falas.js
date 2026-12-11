@@ -6,7 +6,7 @@ window.EditorFalas = function (E) {
   function avatar(quem, pag) {
     if (quem === 'narrador') return el('div', { class: 'avatar', title: 'Narrador' }, '🎙️');
     if (quem.startsWith('voz:')) return el('div', { class: 'avatar', title: 'Voz do sistema' }, '🎭');
-    if (quem === 'coro') return el('div', { class: 'avatar', title: 'Todos juntos' }, '👥');
+    if (quem === 'coro') return el('div', { class: 'avatar', title: 'Coro' }, '👥');
     // Foto da variante que está na cena desta página (ex.: Ranger Vermelho), senão a atual.
     const naCena = ((pag && pag.personagens) || []).find((n) => n.slug === quem);
     const src = miniatura(quem, naCena && naCena.variante);
@@ -17,8 +17,8 @@ window.EditorFalas = function (E) {
     : quem === 'coro' ? juntarNomes(((b && b.coro) || []).map((m) => nomeDe(m.quem, m)))
     : quem.startsWith('voz:') ? ((b && b.nome) || nomeVoz(quem.slice(4).split('|')[0]))
     : (personagem(quem) || {}).nome || quem);
-  // Igual ao player (juntar_nomes): "Ana", "Ana e Bia", "Ana, Bia e Caio"; sem ninguém, "Todos juntos".
-  const juntarNomes = (ns) => (!ns.length ? 'Todos juntos' : ns.length === 1 ? ns[0] : ns.slice(0, -1).join(', ') + ' e ' + ns[ns.length - 1]);
+  // Igual ao player (juntar_nomes): "Ana", "Ana e Bia", "Ana, Bia e Caio"; sem ninguém, "Coro".
+  const juntarNomes = (ns) => (!ns.length ? 'Coro' : ns.length === 1 ? ns[0] : ns.slice(0, -1).join(', ') + ' e ' + ns[ns.length - 1]);
 
   // Coro ("todos falam juntos"): quem pode entrar são os que falam ou aparecem na história.
   function candidatosCoro(b, pag) {
@@ -74,7 +74,7 @@ window.EditorFalas = function (E) {
     const ops = [
       { grupo: 'Personagens' },
       { valor: 'narrador', nome: 'Narrador', rot: '🎙️ Narrador' },
-      { valor: 'coro', nome: 'Todos juntos', rot: '👥 Todos juntos (a mesma fala, várias vozes)', semPrevia: true },
+      { valor: 'coro', nome: 'Coro', rot: '👥 Coro (a mesma fala, várias vozes)', semPrevia: true },
       ...personagens.flatMap((p) => {
         const vs = (p.variantes || []).filter((v) => !v.arquivada);
         // Com mais de uma variante, cada uma aparece abaixo do personagem: escolher põe essa variante na cena.

@@ -70,10 +70,10 @@ impl Vozes {
     }
 }
 
-/// "Ana", "Ana e Bia", "Ana, Bia e Caio" (coro sem ninguém: "Todos").
+/// "Ana", "Ana e Bia", "Ana, Bia e Caio" (coro sem ninguém: "Coro").
 pub fn juntar_nomes(nomes: &[String]) -> String {
     match nomes {
-        [] => "Todos".into(),
+        [] => "Coro".into(),
         [a] => a.clone(),
         [inicio @ .., ultimo] => format!("{} e {ultimo}", inicio.join(", ")),
     }
@@ -232,7 +232,7 @@ pub struct LerQuery {
 #[test]
 fn nomes_do_coro() {
     let n = |v: &[&str]| juntar_nomes(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-    assert_eq!(n(&[]), "Todos");
+    assert_eq!(n(&[]), "Coro");
     assert_eq!(n(&["Ana"]), "Ana");
     assert_eq!(n(&["Ana", "Bia"]), "Ana e Bia");
     assert_eq!(n(&["Ana", "Bia", "Caio"]), "Ana, Bia e Caio");
