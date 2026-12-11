@@ -4,7 +4,7 @@
   // Mesma regra do servidor (Conteudo::chave_voz): "pedro", "pedro+ingles" ou "voz:<id>|tom|velocidade".
   // `vozes`: voz de personagem da ficha trocada só nesta história (slug → id da voz do sistema).
   function chaveVoz(b, vozes) {
-    const trocada = (q) => (vozes && vozes[q] && q !== 'narrador' && q !== 'coro' && !q.startsWith('voz:') ? 'voz:' + vozes[q] : null);
+    const trocada = (q) => (vozes && vozes[q] && q !== 'coro' && !q.startsWith('voz:') ? 'voz:' + vozes[q] : null);
     if (b.quem === 'coro') {
       return 'coro:' + (b.coro || []).map((m) => trocada(m.quem) || m.quem).filter((q) => q && q !== 'coro' && !q.includes(';')).join(';');
     }

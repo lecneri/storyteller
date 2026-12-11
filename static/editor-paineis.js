@@ -254,16 +254,18 @@ window.EditorPaineis = function (E) {
       } }, '＋ Adicionar'));
   }
 
-  // Voz do personagem da ficha só nesta história ("" = a da ficha). As falas dele (e os coros) usam essa voz.
+  // Voz do personagem da ficha (ou do narrador) só nesta história ("" = a da ficha/da família). As falas dele (e os
+  // coros) usam essa voz.
   function vozNaHistoriaUI(p) {
     const opcoes = (gemini) => vozesSistema.filter((v) => v.id.startsWith('gemini:') === gemini)
       .map((v) => el('option', { value: v.id }, (gemini ? '✨ ' : '🗣️ ') + v.nome));
     const sel = el('select', { title: 'Voz de ' + p.nome + ' só nesta história', onchange: () => {
       if (sel.value) estado.vozes[p.slug] = sel.value; else delete estado.vozes[p.slug];
       mudou(); desenhar();
-      aviso(p.nome + (sel.value ? ' com voz própria nesta história. Gere a narração para ouvir.' : ' volta a usar a voz da ficha.'), 4000);
+      aviso(p.nome + (sel.value ? ' com voz própria nesta história. Gere a narração para ouvir.'
+        : p.slug === 'narrador' ? ' volta a usar a voz da família.' : ' volta a usar a voz da ficha.'), 4000);
     } },
-      el('option', { value: '' }, '🗣️ Voz da ficha'),
+      el('option', { value: '' }, p.slug === 'narrador' ? '🎙️ Voz da família' : '🗣️ Voz da ficha'),
       el('optgroup', { label: 'Vozes grátis' }, opcoes(false)),
       vozesSistema.some((v) => v.id.startsWith('gemini:')) ? el('optgroup', { label: 'Gemini (pagas, mais expressivas)' }, opcoes(true)) : null);
     sel.value = estado.vozes[p.slug] || '';
@@ -289,11 +291,13 @@ window.EditorPaineis = function (E) {
       // Quem só fala (sem estar na cena) também aparece, para a voz.
       for (const b of pg.blocos || []) [b.quem, ...(b.coro || []).map((m) => m.quem)].forEach(usar);
     }
-    if (!usados.length) return null;
     const nomeVar = (p, slug) => ((p.variantes || []).find((v) => v.slug === slug) || {}).nome || slug;
     const det = el('details', { class: 'memoria', open: conhecidosAberto },
-      el('summary', {}, '👥 Personagens conhecidos (' + usados.length + ')'),
+      el('summary', {}, '👥 Narrador e personagens conhecidos (' + usados.length + ')'),
       el('p', { class: 'suave' }, 'A variante escolhida aqui vale em todas as páginas em que o personagem aparece. Uma página específica dá para ajustar na lateral dela. A voz escolhida aqui vale só nesta história; a ficha não muda.'),
+      // Narrador: sempre aparece (a voz dele nesta história).
+      el('div', { class: 'linha conhecido' }, el('div', { class: 'chip-img avatar-narrador' }, '🎙️'), el('strong', {}, 'Narrador'),
+        vozNaHistoriaUI({ slug: 'narrador', nome: 'Narrador' })),
       usados.map(({ p, cenas }) => {
         const vs = (p.variantes || []).filter((v) => !v.arquivada);
         // Sem variante na página vale a atual do personagem.

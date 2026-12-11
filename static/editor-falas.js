@@ -191,7 +191,7 @@ window.EditorFalas = function (E) {
   }
   // ───────────── Estado da narração de cada fala ─────────────
   // Voz com que a fala é lida: no modo "Só narrador", tudo é o narrador (como no servidor).
-  const vozDaFala = (b) => (estado.narracao === 'narrador' ? 'narrador' : chaveVoz(b, estado.vozes));
+  const vozDaFala = (b) => chaveVoz(estado.narracao === 'narrador' ? { quem: 'narrador' } : b, estado.vozes);
   const chaveFala = (b) => vozDaFala(b) + '\u0000' + (b.texto || '').trim();
   let narradas = null; // Set das falas com voz da IA pronta (null = ainda não carregou)
   let linhasEstado = []; // [{ b, caixa }] da tela atual

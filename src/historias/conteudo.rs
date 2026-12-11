@@ -39,7 +39,7 @@ pub struct Conteudo {
     /// Lugares só desta história (inventados pela IA ou à mão), com a descrição fixa para as ilustrações.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lugares: Vec<LugarHistoria>,
-    /// Voz de um personagem da ficha só nesta história: slug → voz do sistema ("pt-BR-…Neural" ou "gemini:Kore").
+    /// Voz de um personagem da ficha (ou do "narrador") só nesta história: slug → voz do sistema ("pt-BR-…Neural" ou "gemini:Kore").
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub vozes: std::collections::BTreeMap<String, String>,
 }
@@ -60,8 +60,13 @@ impl Conteudo {
         b.chave_voz()
     }
 
+    /// Voz do narrador nesta história: a escolhida na história ("voz:<id>") ou a da família ("narrador").
+    pub fn chave_narrador(&self) -> String {
+        self.trocada("narrador").unwrap_or_else(|| "narrador".into())
+    }
+
     fn trocada(&self, quem: &str) -> Option<String> {
-        if quem == "narrador" || quem == "coro" || quem.starts_with("voz:") {
+        if quem == "coro" || quem.starts_with("voz:") {
             return None;
         }
         self.vozes.get(quem).filter(|v| crate::tts::voz_do_sistema(v)).map(|v| format!("voz:{v}"))
@@ -270,6 +275,10 @@ mod testes {
         assert_eq!(c.chave_voz(&bloco(json!({ "quem": "pedro", "voz": "ingles", "texto": "" }))), "pedro+ingles");
         assert_eq!(c.chave_voz(&bloco(json!({ "quem": "ana", "texto": "" }))), "ana");
         assert_eq!(c.chave_voz(&bloco(json!({ "quem": "narrador", "texto": "" }))), "narrador");
+        assert_eq!(c.chave_narrador(), "narrador");
+        let n: Conteudo = serde_json::from_value(json!({ "vozes": { "narrador": "pt-BR-AntonioNeural" } })).unwrap();
+        assert_eq!(n.chave_narrador(), "voz:pt-BR-AntonioNeural");
+        assert_eq!(n.chave_voz(&bloco(json!({ "quem": "narrador", "texto": "" }))), "voz:pt-BR-AntonioNeural");
         assert_eq!(c.chave_voz(&bloco(json!({ "quem": "coro", "texto": "", "coro": [{ "quem": "pedro" }, { "quem": "ana" }] }))), "coro:voz:gemini:Kore;ana");
     }
 

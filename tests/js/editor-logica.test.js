@@ -221,3 +221,8 @@ test('voz trocada só nesta história: mesma chave do servidor', () => {
   assert.equal(L.chaveVoz({ quem: 'ana' }, vozes), 'ana');
   assert.equal(L.chaveVoz({ quem: 'coro', coro: [{ quem: 'pedro' }, { quem: 'ana' }] }, vozes), 'coro:voz:gemini:Kore;ana');
 });
+
+test('voz do narrador trocada só nesta história', () => {
+  assert.equal(L.chaveVoz({ quem: 'narrador' }, { narrador: 'pt-BR-AntonioNeural' }), 'voz:pt-BR-AntonioNeural');
+  assert.equal(L.chaveVoz({ quem: 'narrador' }, {}), 'narrador');
+});

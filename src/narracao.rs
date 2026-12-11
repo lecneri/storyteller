@@ -205,7 +205,7 @@ pub async fn audio_bloco(
     if !crate::partilha::pode_ler_historia(&st, s.familia_id, id).await {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let narracao: String = match sqlx::query_scalar("SELECT narracao FROM conteudo.historias WHERE id = $1")
+    let (narracao, conteudo): (String, Value) = match sqlx::query_as("SELECT narracao, conteudo FROM conteudo.historias WHERE id = $1")
         .bind(id)
         .fetch_one(&st.db)
         .await
@@ -213,7 +213,9 @@ pub async fn audio_bloco(
         Ok(n) => n,
         Err(e) => return erro_interno(e.into()),
     };
-    let quem = if narracao == "narrador" { "narrador" } else { p.quem.as_str() };
+    // Só narrador: a voz do narrador desta história (ou a da família).
+    let narrador = serde_json::from_value::<Conteudo>(conteudo).unwrap_or_default().chave_narrador();
+    let quem = if narracao == "narrador" { narrador.as_str() } else { p.quem.as_str() };
     let voz = match crate::player::voz_para(&st, Some(s.familia_id), id, quem).await {
         Ok(v) => v,
         Err(e) => return erro_interno(e),
@@ -252,7 +254,7 @@ fn blocos(h: &HistoriaNarrar) -> Vec<(usize, usize, String, String, Option<Grava
     for (pi, p) in c.paginas.iter().enumerate() {
         for (bi, b) in p.blocos.iter().enumerate() {
             if !b.texto.trim().is_empty() {
-                let quem = if h.narracao == "narrador" { "narrador".to_string() } else { c.chave_voz(b) };
+                let quem = if h.narracao == "narrador" { c.chave_narrador() } else { c.chave_voz(b) };
                 v.push((pi, bi, quem, b.texto.clone(), b.gravacao.clone()));
             }
         }

@@ -39,7 +39,7 @@ async fn audios_em_uso(st: &AppState, familia: Uuid) -> anyhow::Result<HashSet<S
             if texto.is_empty() {
                 continue;
             }
-            let quem = if narracao == "narrador" { "narrador".to_string() } else { c.chave_voz(b) };
+            let quem = if narracao == "narrador" { c.chave_narrador() } else { c.chave_voz(b) };
             let (base, _) = tts::separar(&quem);
             let tipo = tipos.iter().find(|(s, _)| s == base).map(|(_, t)| t.as_str()).unwrap_or("narrador");
             usados.insert(tts::hash_publico(&vozes.de(&quem), texto));

@@ -430,7 +430,8 @@
         el('button', { type: 'button', class: 'secundario', onclick: gerarNarracao }, '🎙️ Gerar narração')),
         el('button', { type: 'button', class: 'secundario so-celular', 'aria-expanded': String(barraAberta),
           onclick: (e) => { barraAberta = !barraAberta; const b = e.currentTarget.closest('.barra-salvar');
-            b.classList.toggle('aberta', barraAberta); e.currentTarget.setAttribute('aria-expanded', String(barraAberta)); } }, '⋯ Mais'),
+            b.classList.toggle('aberta', barraAberta); e.currentTarget.setAttribute('aria-expanded', String(barraAberta));
+            e.currentTarget.textContent = barraAberta ? '✕ Menos' : '⋯ Mais'; } }, barraAberta ? '✕ Menos' : '⋯ Mais'),
         status, el('button', { type: 'button', onclick: salvar }, '💾 Salvar')),
     ].flat(Infinity).filter(Boolean));
     raiz.querySelectorAll('textarea:not(.prompt):not(.fixa):not(.recolhe):not(.sec-desc)').forEach(ajustar);

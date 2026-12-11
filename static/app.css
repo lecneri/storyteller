@@ -404,3 +404,4 @@ html, body { overflow-x:clip; }
 .linha-voz { display:inline-flex; gap:4px; align-items:center; max-width:100%; min-width:0; }
 .linha-voz select { flex:1 1 auto; min-width:0; }
 .chip { max-width:100%; }
+.avatar-narrador { display:grid; place-items:center; background:var(--fundo); font-size:18px; }

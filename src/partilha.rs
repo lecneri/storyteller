@@ -667,7 +667,7 @@ fn vozes_do_texto(c: &crate::historias::Conteudo, narracao: &str, texto: &str, p
         .iter()
         .flat_map(|p| &p.blocos)
         .filter(|b| b.texto.trim() == texto.trim())
-        .map(|b| if narracao == "narrador" { "narrador".to_string() } else { c.chave_voz(b) })
+        .map(|b| if narracao == "narrador" { c.chave_narrador() } else { c.chave_voz(b) })
         .collect();
     chaves.iter().find(|k| *k == pedida).or(chaves.first()).cloned()
 }
