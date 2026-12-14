@@ -246,6 +246,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/sistema/familias", post(sistema::criar_familia))
         .route("/sistema/familias/{id}", get(sistema::ver_familia).post(sistema::salvar_familia))
         .route("/sistema/familias/{id}/convite", post(sistema::convite_admin))
+        .route("/sistema/familias/{id}/apagar", post(sistema::apagar_familia))
         .route("/sistema/chaves", post(sistema::salvar_chave))
         .route("/sistema/chaves/{provedor}/remover", post(sistema::remover_chave))
         .route("/sistema/config", post(sistema::salvar_config))

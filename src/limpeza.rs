@@ -161,7 +161,51 @@ pub async fn registrar(st: &AppState, r: anyhow::Result<(u64, i64)>) -> String {
     texto
 }
 
-/// Apaga uma família inteira: banco (em cascata) e arquivos do disco que nenhuma outra família usa.
+/// O que some ao apagar uma família (tela de confirmação em ⚙️ Sistema).
+pub struct ResumoApagar {
+    pub historias: i64,
+    pub personagens: i64,
+    pub arquivos: i64,
+    pub mb: f64,
+    /// Contas que somem junto: membros sem outra família (admin do sistema nunca).
+    pub contas: Vec<String>,
+    /// Famílias com histórias copiadas desta (os arquivos delas continuam).
+    pub familias_com_copias: i64,
+    /// Imagens, animações ou textos/narração em andamento agora (não deixa apagar).
+    pub rodando: i64,
+}
+
+pub async fn resumo_apagar(st: &AppState, familia: Uuid) -> anyhow::Result<ResumoApagar> {
+    let (historias, personagens, arquivos, bytes, familias_com_copias, rodando): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM conteudo.historias WHERE familia_id = $1),
+                (SELECT count(*) FROM conteudo.personagens WHERE familia_id = $1),
+                (SELECT count(*) FROM midia.arquivos WHERE familia_id = $1),
+                (SELECT COALESCE(sum(bytes), 0)::bigint FROM midia.arquivos WHERE familia_id = $1),
+                (SELECT count(DISTINCT o.familia_id) FROM midia.arquivos o JOIN midia.arquivos a ON a.caminho = o.caminho
+                  WHERE a.familia_id = $1 AND o.familia_id <> $1),
+                (SELECT count(*) FROM jobs.imagens WHERE familia_id = $1 AND estado = 'rodando')
+                  + (SELECT count(*) FROM jobs.fila WHERE familia_id = $1 AND estado = 'rodando')",
+    )
+    .bind(familia)
+    .fetch_one(&st.db)
+    .await?;
+    let contas: Vec<String> = sqlx::query_scalar(&format!(
+        "SELECT u.nome || ' · ' || u.email FROM acesso.usuarios u WHERE {CONTAS_SO_DA_FAMILIA} ORDER BY u.nome"
+    ))
+    .bind(familia)
+    .fetch_all(&st.db)
+    .await?;
+    Ok(ResumoApagar { historias, personagens, arquivos, mb: bytes as f64 / 1048576.0, contas, familias_com_copias, rodando })
+}
+
+/// Contas que só existem por causa da família $1 (sem ela, não conseguem mais entrar).
+const CONTAS_SO_DA_FAMILIA: &str = "NOT u.admin_sistema
+    AND EXISTS (SELECT 1 FROM acesso.membros m WHERE m.usuario_id = u.id AND m.familia_id = $1)
+    AND NOT EXISTS (SELECT 1 FROM acesso.membros m WHERE m.usuario_id = u.id AND m.familia_id <> $1)";
+
+/// Apaga uma família inteira: banco (em cascata), as contas que só existiam por ela e os arquivos do disco.
+/// Histórias de outras famílias copiadas desta continuam inteiras: a mídia desta família que elas usam passa
+/// a ser delas antes (mesmo arquivo no disco, que então não é apagado).
 pub async fn apagar_familia(st: &AppState, familia: Uuid) -> anyhow::Result<()> {
     let slug: String = sqlx::query_scalar("SELECT slug FROM acesso.familias WHERE id = $1").bind(familia).fetch_one(&st.db).await?;
     let caminhos: Vec<String> = sqlx::query_scalar("SELECT DISTINCT caminho FROM midia.arquivos WHERE familia_id = $1")
@@ -169,25 +213,148 @@ pub async fn apagar_familia(st: &AppState, familia: Uuid) -> anyhow::Result<()> 
         .fetch_all(&st.db)
         .await?;
     let mut tx = st.db.begin().await?;
-    // Destinos e links apontam para a família sem cascata: saem antes.
+    let adotadas = adotar_midia_usada_por_outras(&mut tx, familia).await?;
+    // Compartilhamentos dos itens desta família com outras (sem chave estrangeira para o item).
+    sqlx::query(
+        "DELETE FROM partilha.destinos WHERE item_id IN (SELECT id FROM conteudo.historias WHERE familia_id = $1
+                                                          UNION SELECT id FROM conteudo.estantes WHERE familia_id = $1
+                                                          UNION SELECT id FROM conteudo.personagens WHERE familia_id = $1)",
+    )
+    .bind(familia)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM partilha.destinos WHERE familia_id = $1").bind(familia).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM partilha.links WHERE familia_id = $1").bind(familia).execute(&mut *tx).await?;
+    let contas = sqlx::query(&format!("DELETE FROM acesso.usuarios u WHERE {CONTAS_SO_DA_FAMILIA}"))
+        .bind(familia)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
     sqlx::query("DELETE FROM acesso.familias WHERE id = $1").bind(familia).execute(&mut *tx).await?;
     tx.commit().await?;
-    // Arquivos: só sai do disco o que nenhuma cópia em outra família ainda usa.
-    for c in caminhos {
-        let usado: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM midia.arquivos WHERE caminho = $1)
-                OR EXISTS (SELECT 1 FROM midia.musicas_modelo WHERE caminho = $1)")
-            .bind(&c)
-            .fetch_one(&st.db)
-            .await?;
-        if !usado {
-            let _ = tokio::fs::remove_file(st.data_dir.join(&c)).await;
+
+    // Disco: a pasta da família inteira (também arquivos esquecidos, sem registro) e os arquivos dela fora da
+    // pasta. Só fica o que outra família (cópia de história) ou a música da plataforma ainda usa.
+    let pasta = st.data_dir.join("familias").join(&slug);
+    let mut candidatos: Vec<String> = arquivos_da_pasta(&pasta)
+        .into_iter()
+        .filter_map(|p| p.strip_prefix(&st.data_dir).ok().map(|r| r.to_string_lossy().replace('\\', "/")))
+        .collect();
+    candidatos.extend(caminhos);
+    candidatos.sort();
+    candidatos.dedup();
+    let (mut apagados, mut mantidos) = (0, 0);
+    for c in candidatos {
+        let usado: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM midia.arquivos WHERE caminho = $1)
+                 OR EXISTS (SELECT 1 FROM midia.musicas_modelo WHERE caminho = $1)",
+        )
+        .bind(&c)
+        .fetch_one(&st.db)
+        .await?;
+        if usado {
+            mantidos += 1;
+        } else if tokio::fs::remove_file(st.data_dir.join(&c)).await.is_ok() {
+            apagados += 1;
         }
     }
-    remover_pastas_vazias(&st.data_dir.join("familias").join(&slug));
-    tracing::info!("família {slug} apagada");
+    remover_pastas_vazias(&pasta);
+    tracing::info!(
+        "família {slug} apagada: {contas} conta(s), {apagados} arquivo(s) do disco; {mantidos} mantido(s) para outras famílias ({adotadas} mídia(s) adotada(s))"
+    );
     Ok(())
+}
+
+/// Mídia desta família usada nas histórias de outras (cópia feita antes de existir cópia completa, ou a imagem
+/// parada de página animada): cria para a outra família uma linha nova apontando para o mesmo arquivo e troca o id
+/// na história. Devolve quantas mídias foram adotadas.
+async fn adotar_midia_usada_por_outras(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, familia: Uuid) -> anyhow::Result<usize> {
+    let ids: HashSet<Uuid> =
+        sqlx::query_scalar("SELECT id FROM midia.arquivos WHERE familia_id = $1").bind(familia).fetch_all(&mut **tx).await?.into_iter().collect();
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let outras: Vec<(Uuid, Uuid, Value, Option<Uuid>, Option<Uuid>)> =
+        sqlx::query_as("SELECT id, familia_id, conteudo, capa, musica FROM conteudo.historias WHERE familia_id <> $1")
+            .bind(familia)
+            .fetch_all(&mut **tx)
+            .await?;
+    let mut adotadas = 0;
+    for (hid, dona, mut conteudo, capa, musica) in outras {
+        let mut usadas = HashSet::new();
+        uuids_em(&conteudo, &ids, &mut usadas);
+        usadas.extend([capa, musica].into_iter().flatten().filter(|i| ids.contains(i)));
+        if usadas.is_empty() {
+            continue;
+        }
+        let mut mapa = std::collections::HashMap::new();
+        for antigo in usadas {
+            let novo: Uuid = sqlx::query_scalar(
+                "INSERT INTO midia.arquivos (familia_id, caminho, tipo_mime, bytes, sha256)
+                 SELECT $1, caminho, tipo_mime, bytes, sha256 FROM midia.arquivos WHERE id = $2 RETURNING id",
+            )
+            .bind(dona)
+            .bind(antigo)
+            .fetch_one(&mut **tx)
+            .await?;
+            mapa.insert(antigo, novo);
+        }
+        adotadas += mapa.len();
+        trocar_uuids(&mut conteudo, &mapa);
+        let troca = |x: Option<Uuid>| x.map(|i| mapa.get(&i).copied().unwrap_or(i));
+        sqlx::query("UPDATE conteudo.historias SET conteudo = $2, capa = $3, musica = $4 WHERE id = $1")
+            .bind(hid)
+            .bind(&conteudo)
+            .bind(troca(capa))
+            .bind(troca(musica))
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(adotadas)
+}
+
+/// Ids (texto UUID em qualquer lugar do JSON) que estão em `ids`.
+fn uuids_em(v: &Value, ids: &HashSet<Uuid>, achados: &mut HashSet<Uuid>) {
+    match v {
+        Value::String(s) => {
+            if let Ok(u) = s.parse::<Uuid>() {
+                if ids.contains(&u) {
+                    achados.insert(u);
+                }
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| uuids_em(x, ids, achados)),
+        Value::Object(o) => o.values().for_each(|x| uuids_em(x, ids, achados)),
+        _ => {}
+    }
+}
+
+fn trocar_uuids(v: &mut Value, mapa: &std::collections::HashMap<Uuid, Uuid>) {
+    match v {
+        Value::String(s) => {
+            if let Some(novo) = s.parse::<Uuid>().ok().and_then(|u| mapa.get(&u)) {
+                *s = novo.to_string();
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| trocar_uuids(x, mapa)),
+        Value::Object(o) => o.values_mut().for_each(|x| trocar_uuids(x, mapa)),
+        _ => {}
+    }
+}
+
+/// Todos os arquivos dentro da pasta (e subpastas).
+fn arquivos_da_pasta(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    let Ok(entradas) = std::fs::read_dir(dir) else { return v };
+    for e in entradas.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            v.extend(arquivos_da_pasta(&p));
+        } else {
+            v.push(p);
+        }
+    }
+    v
 }
 
 fn remover_pastas_vazias(dir: &std::path::Path) -> bool {
@@ -209,6 +376,35 @@ fn remover_pastas_vazias(dir: &std::path::Path) -> bool {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn troca_os_ids_da_midia_adotada() {
+        let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let mut v = serde_json::json!({ "paginas": [
+            { "midia": { "id": a.to_string(), "tipo": "video/mp4" }, "imagem": { "id": b.to_string() },
+              "blocos": [{ "quem": "pedro", "texto": a.to_string() }] },
+            { "midia": { "id": c.to_string() } }
+        ] });
+        let ids: HashSet<Uuid> = [a, b].into_iter().collect();
+        let mut achados = HashSet::new();
+        uuids_em(&v, &ids, &mut achados);
+        assert_eq!(achados, ids);
+        let (na, nb) = (Uuid::new_v4(), Uuid::new_v4());
+        trocar_uuids(&mut v, &[(a, na), (b, nb)].into_iter().collect());
+        assert_eq!(v["paginas"][0]["midia"]["id"], na.to_string());
+        assert_eq!(v["paginas"][0]["imagem"]["id"], nb.to_string());
+        assert_eq!(v["paginas"][1]["midia"]["id"], c.to_string());
+    }
+
+    #[test]
+    fn acha_arquivos_nas_subpastas() {
+        let raiz = std::env::temp_dir().join(format!("st-teste-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(raiz.join("a/b")).unwrap();
+        std::fs::write(raiz.join("x.png"), b"1").unwrap();
+        std::fs::write(raiz.join("a/b/y.mp3"), b"2").unwrap();
+        assert_eq!(arquivos_da_pasta(&raiz).len(), 2);
+        std::fs::remove_dir_all(&raiz).unwrap();
+    }
 
     #[test]
     fn remove_so_pastas_vazias() {

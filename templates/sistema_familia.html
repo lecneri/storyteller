@@ -95,6 +95,35 @@
       <button type="submit" class="inteiro">💾 Salvar</button>
     </form>
   </section>
+
+  {% if let Some(r) = apagar %}
+  <section class="cartao largo perigo-caixa">
+    <h2>🗑 Apagar família</h2>
+    <p>Apaga <strong>{{ f.nome }}</strong> de vez, sem volta: {{ r.historias }} história(s), {{ r.personagens }} personagem(ns),
+      estantes, lugares, narrações, chaves de IA e {{ r.arquivos }} arquivo(s) ({{ "{:.1}"|format(r.mb) }} MB) do disco.</p>
+    {% if r.contas.is_empty() %}
+    <p class="suave">Nenhuma conta some junto (os membros estão em outras famílias ou são admin do sistema; eles só saem desta).</p>
+    {% else %}
+    <p>Contas que somem junto (só participam desta família):</p>
+    <ul class="lista-simples">{% for c in r.contas %}<li>{{ c }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if r.familias_com_copias > 0 %}
+    <p class="suave">📚 {{ r.familias_com_copias }} outra(s) família(s) têm histórias copiadas desta: elas continuam inteiras (as imagens e áudios que usam ficam no disco).</p>
+    {% endif %}
+    {% if e_a_atual %}
+    <p class="aviso-forte">Você está nesta família agora. Para apagar, troque para outra família.</p>
+    {% else if r.rodando > 0 %}
+    <p class="aviso-forte">⏳ {{ r.rodando }} trabalho(s) rodando agora (imagem, animação ou narração). Espere terminar para apagar.</p>
+    {% else %}
+    <form method="post" action="/sistema/familias/{{ f.id }}/apagar" class="grade-form"
+          onsubmit="return confirm('Apagar {{ f.nome }} e tudo dela, sem volta?')">
+      <label>Digite <code>@{{ f.slug }}</code> para confirmar <input name="confirmacao" autocomplete="off" required></label>
+      <label>Sua senha <input name="senha" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="perigo-btn inteiro">🗑 Apagar {{ f.nome }} e todos os dados</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
 </main>
 <script>
 document.querySelectorAll('[data-mover]').forEach((b) => b.addEventListener('click', () => {

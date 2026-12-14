@@ -270,6 +270,10 @@ struct PaginaFamiliaSistema {
     esforcos: Vec<(&'static str, &'static str)>,
     novo_link: Option<String>,
     aviso: Option<String>,
+    /// O que some ao apagar a família (seção "🗑 Apagar família").
+    apagar: Option<crate::limpeza::ResumoApagar>,
+    /// É a família em que o admin está agora (não dá para apagar daqui).
+    e_a_atual: bool,
 }
 
 fn conectado(situacao: &str) -> bool {
@@ -360,8 +364,10 @@ async fn pagina_familia(st: &AppState, s: Sessao, id: Uuid, novo_link: Option<St
             ultimo,
         });
     }
+    let apagar = crate::limpeza::resumo_apagar(st, id).await.ok();
+    let e_a_atual = s.familia_id == id;
     render(PaginaFamiliaSistema {
-        s, f, membros, uso, clis, clis_imagem, fontes, ajustes, esforcos: crate::ia::ESFORCOS.to_vec(), novo_link, aviso,
+        s, f, membros, uso, clis, clis_imagem, fontes, ajustes, esforcos: crate::ia::ESFORCOS.to_vec(), novo_link, aviso, apagar, e_a_atual,
     })
 }
 
@@ -372,6 +378,45 @@ pub async fn ver_familia(State(st): State<AppState>, s: Sessao, Path(id): Path<U
     }
     let aviso = q.contains_key("salvo").then(|| "Salvo ✓".to_string());
     pagina_familia(&st, s, id, None, aviso).await
+}
+
+/// POST /sistema/familias/{id}/apagar: apaga a família, os dados dela e as contas que só existiam por ela.
+/// Pede o @ da família e a senha do admin; não apaga a família em que ele está nem com trabalho em andamento.
+pub async fn apagar_familia(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, RawForm(corpo): RawForm) -> Response {
+    if let Some(r) = so_admin_sistema(&s) {
+        return r;
+    }
+    let form = campos(&corpo);
+    let (nome, slug): (String, String) = match sqlx::query_as("SELECT nome, slug FROM acesso.familias WHERE id = $1").bind(id).fetch_optional(&st.db).await {
+        Ok(Some(x)) => x,
+        Ok(None) => return Redirect::to("/sistema?aba=familias").into_response(),
+        Err(e) => return erro_interno(e.into()),
+    };
+    let hash: String = match sqlx::query_scalar("SELECT senha_hash FROM acesso.usuarios WHERE id = $1").bind(s.usuario_id).fetch_one(&st.db).await {
+        Ok(h) => h,
+        Err(e) => return erro_interno(e.into()),
+    };
+    let confirmacao = campo(&form, "confirmacao");
+    let problema = if s.familia_id == id {
+        Some("Você está nesta família agora: troque para outra família antes de apagar esta.".to_string())
+    } else if confirmacao.trim().trim_start_matches('@') != slug {
+        Some(format!("Para apagar, digite @{slug} e a sua senha."))
+    } else if !crate::auth::senha_confere(&campo(&form, "senha"), &hash) {
+        Some("Senha errada.".to_string())
+    } else {
+        match crate::limpeza::resumo_apagar(&st, id).await {
+            Ok(r) if r.rodando > 0 => Some(format!("{nome} tem {} trabalho(s) rodando agora (imagem, animação ou narração). Espere terminar.", r.rodando)),
+            Ok(_) => None,
+            Err(e) => return erro_interno(e),
+        }
+    };
+    if let Some(p) = problema {
+        return pagina_familia(&st, s, id, None, Some(format!("⚠️ {p}"))).await;
+    }
+    match crate::limpeza::apagar_familia(&st, id).await {
+        Ok(()) => pagina(&st, s, aba("familias"), Some(format!("Família {nome} apagada ✓"))).await,
+        Err(e) => erro_interno(e),
+    }
 }
 
 /// POST /sistema/familias: cria a família e gera o link de convite para o admin dela.

@@ -747,6 +747,26 @@ pub async fn copiar_historia(State(st): State<AppState>, s: Sessao, Path(id): Pa
                         None => p["midia"] = Value::Null,
                     }
                 }
+                // Imagem parada da página animada: idem.
+                if let Some(mid) = p["imagem"]["id"].as_str().and_then(|m| m.parse::<Uuid>().ok()) {
+                    let novo: Option<Uuid> = sqlx::query_scalar(
+                        "INSERT INTO midia.arquivos (familia_id, caminho, tipo_mime, bytes, sha256)
+                         SELECT $1, caminho, tipo_mime, bytes, sha256 FROM midia.arquivos WHERE id = $2 AND familia_id = $3
+                         RETURNING id",
+                    )
+                    .bind(s.familia_id)
+                    .bind(mid)
+                    .bind(dona)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    match (novo, p.as_object_mut()) {
+                        (Some(n), _) => p["imagem"]["id"] = json!(n),
+                        (None, Some(o)) => {
+                            o.remove("imagem");
+                        }
+                        _ => {}
+                    }
+                }
                 // Música trocada na página: o arquivo passa a ser da família que copiou (sem ele, a página só continua a anterior).
                 if let Some(mid) = p["musica"]["id"].as_str().and_then(|m| m.parse::<Uuid>().ok()) {
                     let novo: Option<Uuid> = sqlx::query_scalar(
