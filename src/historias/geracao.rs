@@ -18,6 +18,7 @@ struct HistoriaGerar {
     conteudo: Value,
     paginas_pedidas: Option<i32>,
     usar_memoria_estante: bool,
+    material: Option<String>,
     estante_principal: Option<Uuid>,
     memoria_gravar: Option<String>,
     memoria_usar: Option<String>,
@@ -48,7 +49,7 @@ pub async fn preparar(st: &AppState, id: Uuid) -> anyhow::Result<Preparo> {
 pub async fn preparar_com(st: &AppState, id: Uuid, extra: &str) -> anyhow::Result<Preparo> {
     let h = sqlx::query_as::<_, HistoriaGerar>(
         "SELECT h.familia_id, h.briefing, h.faixa, h.narracao, e.padroes, h.conteudo, h.paginas_pedidas, h.usar_memoria_estante, h.estante_principal,
-                h.memoria_gravar, h.memoria_usar
+                h.memoria_gravar, h.memoria_usar, h.material
            FROM conteudo.historias h
            LEFT JOIN conteudo.estantes e ON e.id = h.estante_principal
           WHERE h.id = $1",
@@ -243,6 +244,7 @@ pub async fn preparar_com(st: &AppState, id: Uuid, extra: &str) -> anyhow::Resul
     prompt.push_str(&super::prompt::bloco_herdados(&herdados));
     prompt.push_str(&super::prompt::bloco_memoria(&memoria));
     prompt.push_str(&super::prompt::bloco_gravar(h.memoria_gravar.as_deref().unwrap_or_default()));
+    prompt.push_str(&crate::material::bloco(h.material.as_deref().unwrap_or_default()));
     prompt.push_str(&super::prompt::bloco_lugares(&crate::lugares::para_ia(&lugares_familia, &lugares_citados)));
     let pedido = ia::PedidoTexto { sistema: SISTEMA.into(), imagens: Vec::new(), prompt, schema: schema_historia() };
     let lugares = lugares_familia.into_iter().map(|l| l.slug).collect();

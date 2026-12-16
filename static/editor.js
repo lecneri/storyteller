@@ -405,7 +405,7 @@
       (dados.continua || []).length ? el('p', { class: 'suave' }, '📚 Continua de: ',
         dados.continua.map((c, i) => [i ? ', ' : '', el('a', { href: '/historias/' + c.id }, c.titulo)])) : null,
       // Painéis lado a lado (fechados viram "botões"); o aberto ocupa a linha inteira.
-      el('div', { class: 'paineis' }, [capaUI(), musicaUI(), referenciaUI(), memoriaUI(), ajudaUI(), conhecidosUI(), secundariosUI(), cenariosUI(), lugaresUI()].filter(Boolean)),
+      el('div', { class: 'paineis' }, [capaUI(), musicaUI(), referenciaUI(), memoriaUI(), materialUI(), ajudaUI(), conhecidosUI(), secundariosUI(), cenariosUI(), lugaresUI()].filter(Boolean)),
       modo === 'carrossel' && estado.paginas.length
         ? (atual = Math.min(atual, estado.paginas.length - 1),
            [navCarrossel(), inserirPaginaUI(atual), paginaUI(estado.paginas[atual], atual), inserirPaginaUI(atual + 1), navCarrossel()])
@@ -448,7 +448,7 @@
   const partesImagens = window.EditorImagens(E);
   Object.assign(E, partesImagens);
   const { animarUI, animarTodasUI, filaImg, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, loteAtual, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao } = partesImagens;
-  const { musicaPaginaUI, lugarUI, cenariosUI, lugaresUI, conhecidosUI, secundariosUI, referenciaUI, memoriaUI, ajudaUI, capaUI, musicaUI } = window.EditorPaineis(E);
+  const { musicaPaginaUI, lugarUI, cenariosUI, lugaresUI, conhecidosUI, secundariosUI, referenciaUI, memoriaUI, materialUI, ajudaUI, capaUI, musicaUI } = window.EditorPaineis(E);
 
   window.addEventListener('beforeunload', (e) => { if (sujo || rascunho.referencia !== null || rascunho.memoria !== null) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); salvar(); } });

@@ -151,6 +151,11 @@ pub struct FormNova {
     /// Memória a usar: #estante, #historia, #todas.
     #[serde(default)]
     memoria_usar: String,
+    /// Material de apoio: o texto do PDF (extraído em /material/extrair) e o nome do arquivo.
+    #[serde(default)]
+    material: String,
+    #[serde(default)]
+    material_nome: String,
 }
 
 /// Páginas pedidas no formulário, dentro do limite (4 a 30); vazio ou inválido = automático.
@@ -174,10 +179,12 @@ pub async fn criar(State(st): State<AppState>, s: Sessao, Form(f): Form<FormNova
     } else {
         json!({ "paginas": [] })
     };
+    let (material, _) = crate::material::limpar(&f.material);
+    let material_nome = crate::material::nome_limpo(&f.material_nome);
     let r = sqlx::query(
         "INSERT INTO conteudo.historias (id, familia_id, slug, titulo, faixa, narracao, briefing, estado, conteudo, criado_por, visibilidade,
-                                         paginas_pedidas, memoria_gravar, memoria_usar)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                                         paginas_pedidas, memoria_gravar, memoria_usar, material, material_nome)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(id)
     .bind(s.familia_id)
@@ -193,6 +200,8 @@ pub async fn criar(State(st): State<AppState>, s: Sessao, Form(f): Form<FormNova
     .bind(paginas_pedidas(&f.paginas))
     .bind(Some(f.memoria_gravar.trim()).filter(|t| !t.is_empty()))
     .bind(Some(f.memoria_usar.trim()).filter(|t| !t.is_empty()))
+    .bind(Some(&material).filter(|t| !t.is_empty()))
+    .bind(Some(&material_nome).filter(|n| !n.is_empty() && !material.is_empty()))
     .execute(&st.db)
     .await;
     if let Err(e) = r {
@@ -227,6 +236,8 @@ struct Historia {
     musica: Option<Uuid>,
     musica_volume: f32,
     musica_credito: Option<String>,
+    material: Option<String>,
+    material_nome: Option<String>,
 }
 
 #[derive(Template)]
@@ -255,7 +266,7 @@ struct PaginaEditor {
 
 pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) -> Response {
     let h = match sqlx::query_as::<_, Historia>(
-        "SELECT h.id, h.titulo, h.faixa, h.narracao, h.briefing, h.conteudo, e.padroes->>'estilo' AS estilo, h.referencia, h.memoria, h.capa, h.musica, h.musica_volume, h.musica_credito,
+        "SELECT h.id, h.titulo, h.faixa, h.narracao, h.briefing, h.conteudo, e.padroes->>'estilo' AS estilo, h.referencia, h.memoria, h.capa, h.musica, h.musica_volume, h.musica_credito, h.material, h.material_nome,
                 (SELECT json_agg(json_build_object('id', o.id, 'titulo', o.titulo))::jsonb
                    FROM conteudo.historias o WHERE o.id = ANY(h.continua_de)) AS continua
            FROM conteudo.historias h LEFT JOIN conteudo.estantes e ON e.id = h.estante_principal
@@ -317,6 +328,7 @@ pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) 
     let dados = json!({
         "id": h.id, "titulo": h.titulo, "faixa": h.faixa, "narracao": h.narracao,
         "briefing": h.briefing, "conteudo": h.conteudo,
+        "material": h.material, "material_nome": h.material_nome, "material_limite": crate::material::LIMITE_LETRAS,
         "personagens": personagens,
         "lugares": crate::lugares::da_familia(&st, s.familia_id).await,
         "tipos": crate::personagens::TIPOS.iter().map(|(k, n)| json!({ "id": k, "nome": n })).collect::<Vec<_>>(),

@@ -20,6 +20,7 @@ mod ia;
 mod jobs;
 mod limite;
 mod limpeza;
+mod material;
 mod midia;
 mod musica;
 mod narracao;
@@ -183,6 +184,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/historias/{id}/ajuda-ia/{job}", get(historias::ver_ajuda))
         .route("/historias/{id}/apagar", post(historias::apagar))
         .route("/mencoes", get(historias::mencoes))
+        .route("/material/extrair", post(material::extrair_rota))
+        .route("/historias/{id}/material", post(material::salvar))
         .route("/historias/{id}/referencia", post(historias::gerar_referencia_rota))
         .route("/historias/{id}/referencia/salvar", post(historias::salvar_referencia))
         .route("/historias/{id}/memoria/salvar", post(historias::salvar_memoria))

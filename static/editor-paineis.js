@@ -374,6 +374,44 @@ window.EditorPaineis = function (E) {
       } }, '＋ Adicionar'));
   }
 
+  // Material de apoio: o texto do PDF enviado com o briefing. A IA (geração e "pedir ajuda") tira dele os fatos.
+  function materialUI() {
+    const ta = el('textarea', { rows: 8, placeholder: 'Envie um PDF (ou .txt) ou cole aqui o texto da aula. A IA usa as datas, os nomes e os fatos daqui ao gerar a história e ao ajudar a editar.' });
+    ta.value = rascunho.material ?? (dados.material || '');
+    let nome = rascunho.materialNome ?? (dados.material_nome || '');
+    ta.addEventListener('input', () => { rascunho.material = ta.value; });
+    const st = el('small', { class: 'suave' }, nome ? '📄 ' + nome : '');
+    const arq = el('input', { type: 'file', accept: '.pdf,.txt,.md,application/pdf,text/plain', onchange: async () => {
+      const f = arq.files[0];
+      if (!f) return;
+      st.textContent = 'Lendo ' + f.name + '…';
+      try {
+        const j = await window.St.material.extrair(f);
+        ta.value = rascunho.material = j.texto; nome = rascunho.materialNome = j.nome;
+        st.textContent = '📄 ' + j.nome + ' (' + window.St.material.resumo(j) + ') — falta salvar';
+      } catch (err) { st.textContent = '⚠️ ' + err.message; }
+      arq.value = '';
+    } });
+    const gravar = async (texto) => {
+      try {
+        const j = await postJson(location.pathname + '/material', { material: texto, nome: texto.trim() ? nome : '' });
+        dados.material = ta.value = j.material; dados.material_nome = j.material ? nome : ''; rascunho.material = rascunho.materialNome = null;
+        aviso(j.material ? 'Material salvo ✓' + (j.cortado ? ' (é grande: ficou só o começo)' : '') : 'Material removido ✓');
+        desenhar();
+      } catch (err) { st.textContent = 'Não salvou: ' + err.message; }
+    };
+    const det = el('details', { class: 'memoria' }, el('summary', {}, '📎 Material de apoio' + (dados.material ? '' : ' (vazio)')),
+      el('label', {}, dados.material ? 'Trocar por outro arquivo (PDF ou .txt) ' : 'Enviar arquivo (PDF ou .txt) ', arq),
+      ta,
+      el('div', { class: 'linha' },
+        el('button', { type: 'button', class: 'pequeno', onclick: () => gravar(ta.value) }, '💾 Salvar material'),
+        dados.material ? el('button', { type: 'button', class: 'pequeno secundario', onclick: () => { if (confirm('Tirar o material de apoio desta história?')) gravar(''); } }, '🗑 Tirar') : null,
+        st));
+    det.open = !!rascunho.matAberto;
+    det.addEventListener('toggle', () => { rascunho.matAberto = det.open; });
+    return det;
+  }
+
   // Referência: resumo usado quando outra história cita esta com #.
   function referenciaUI() {
     const ta = el('textarea', { rows: 3, placeholder: 'Resumo com os fatos importantes (quem venceu, o que descobriram...). Usado quando outra história citar esta com #.' });
@@ -735,5 +773,5 @@ window.EditorPaineis = function (E) {
     return det;
   }
 
-  return { musicaPaginaUI, lugarUI, cenariosUI, lugaresUI, conhecidosUI, secundariosUI, referenciaUI, memoriaUI, ajudaUI, capaUI, musicaUI };
+  return { musicaPaginaUI, lugarUI, cenariosUI, lugaresUI, conhecidosUI, secundariosUI, referenciaUI, memoriaUI, materialUI, ajudaUI, capaUI, musicaUI };
 };

@@ -18,7 +18,7 @@ FROM debian:bookworm-slim AS base
 ARG APP_UID=1000
 ARG APP_GID=1000
 ARG EDGE_TTS_VERSION=7.3.1
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg python3 python3-pip \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg poppler-utils python3 python3-pip \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --no-cache-dir --break-system-packages edge-tts==${EDGE_TTS_VERSION} \
     && groupadd -g ${APP_GID} app && useradd -m -u ${APP_UID} -g ${APP_GID} app && mkdir -p /data && chown app:app /data
