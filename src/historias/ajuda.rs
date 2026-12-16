@@ -141,7 +141,8 @@ pub async fn executar_ajuda(st: &AppState, payload: &Value) -> anyhow::Result<Va
     let pedido = payload["pedido"].as_str().unwrap_or_default();
     let p = preparar_com(st, id, pedido).await?;
     let (titulo, conteudo) = atual(st, id).await?;
-    let resposta = ia::gerar_texto(st, p.familia_id, &pedido_edicao(&p, &titulo, &conteudo, pedido)).await?;
+    let escolha = payload["ia"].as_str().unwrap_or_default();
+    let resposta = ia::gerar_texto_por(st, p.familia_id, &pedido_edicao(&p, &titulo, &conteudo, pedido), escolha, false).await?;
     processar(&p, &conteudo, &resposta)
 }
 
@@ -151,6 +152,9 @@ pub struct PedidoAjuda {
     /// "prompt": só devolve o prompt para copiar; senão a IA do app faz (na fila).
     #[serde(default)]
     modo: String,
+    /// IA escolhida para este ajuste; vazio = automático.
+    #[serde(default)]
+    ia: String,
 }
 
 /// POST /historias/{id}/ajuda-ia — salve a história antes (a IA lê a versão gravada).
@@ -179,7 +183,7 @@ pub async fn pedir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, 
             Err(e) => erro_interno(e),
         };
     }
-    match jobs::enfileirar(&st, "editar_historia", s.familia_id, json!({ "historia_id": id, "pedido": pedido })).await {
+    match jobs::enfileirar(&st, "editar_historia", s.familia_id, json!({ "historia_id": id, "pedido": pedido, "ia": ia::escolha_valida(&st, s.familia_id, &f.ia).await })).await {
         Ok(job) => Json(json!({ "job": job })).into_response(),
         Err(e) => erro_interno(e),
     }

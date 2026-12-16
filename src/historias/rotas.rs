@@ -156,6 +156,9 @@ pub struct FormNova {
     material: String,
     #[serde(default)]
     material_nome: String,
+    /// IA escolhida para escrever ("cli:claude", "familia:gemini"...); vazio = automático.
+    #[serde(default)]
+    ia: String,
 }
 
 /// Páginas pedidas no formulário, dentro do limite (4 a 30); vazio ou inválido = automático.
@@ -213,7 +216,8 @@ pub async fn criar(State(st): State<AppState>, s: Sessao, Form(f): Form<FormNova
         }
     }
     if f.modo == "ia" {
-        if let Err(e) = jobs::enfileirar(&st, "gerar_historia", s.familia_id, json!({ "historia_id": id })).await {
+        let ia = crate::ia::escolha_valida(&st, s.familia_id, &f.ia).await;
+        if let Err(e) = jobs::enfileirar(&st, "gerar_historia", s.familia_id, json!({ "historia_id": id, "ia": ia })).await {
             return erro_interno(e);
         }
     }
@@ -238,6 +242,7 @@ struct Historia {
     musica_credito: Option<String>,
     material: Option<String>,
     material_nome: Option<String>,
+    escrita_por: Option<String>,
 }
 
 #[derive(Template)]
@@ -266,7 +271,7 @@ struct PaginaEditor {
 
 pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) -> Response {
     let h = match sqlx::query_as::<_, Historia>(
-        "SELECT h.id, h.titulo, h.faixa, h.narracao, h.briefing, h.conteudo, e.padroes->>'estilo' AS estilo, h.referencia, h.memoria, h.capa, h.musica, h.musica_volume, h.musica_credito, h.material, h.material_nome,
+        "SELECT h.id, h.titulo, h.faixa, h.narracao, h.briefing, h.conteudo, e.padroes->>'estilo' AS estilo, h.referencia, h.memoria, h.capa, h.musica, h.musica_volume, h.musica_credito, h.material, h.material_nome, h.escrita_por,
                 (SELECT json_agg(json_build_object('id', o.id, 'titulo', o.titulo))::jsonb
                    FROM conteudo.historias o WHERE o.id = ANY(h.continua_de)) AS continua
            FROM conteudo.historias h LEFT JOIN conteudo.estantes e ON e.id = h.estante_principal
@@ -329,6 +334,7 @@ pub async fn abrir(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>) 
         "id": h.id, "titulo": h.titulo, "faixa": h.faixa, "narracao": h.narracao,
         "briefing": h.briefing, "conteudo": h.conteudo,
         "material": h.material, "material_nome": h.material_nome, "material_limite": crate::material::LIMITE_LETRAS,
+        "escrita_por": h.escrita_por,
         "personagens": personagens,
         "lugares": crate::lugares::da_familia(&st, s.familia_id).await,
         "tipos": crate::personagens::TIPOS.iter().map(|(k, n)| json!({ "id": k, "nome": n })).collect::<Vec<_>>(),
@@ -354,6 +360,9 @@ pub struct FormRegerar {
     /// "1": pode usar a API paga (as assinaturas falharam e a família confirmou).
     #[serde(default)]
     pago: Option<String>,
+    /// IA escolhida para esta tentativa; vazio = automático.
+    #[serde(default)]
+    ia: String,
 }
 
 pub async fn regerar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, axum::extract::Form(f): axum::extract::Form<FormRegerar>) -> Response {
@@ -363,7 +372,7 @@ pub async fn regerar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>
         Ok(false) => return Redirect::to("/historias").into_response(),
         Err(e) => return erro_interno(e.into()),
     }
-    let payload = json!({ "historia_id": id, "pago": f.pago.is_some() });
+    let payload = json!({ "historia_id": id, "pago": f.pago.is_some(), "ia": crate::ia::escolha_valida(&st, s.familia_id, &f.ia).await });
     if let Err(e) = jobs::enfileirar(&st, "gerar_historia", s.familia_id, payload).await {
         return erro_interno(e);
     }

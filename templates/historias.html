@@ -30,6 +30,9 @@
         <input name="faixa" list="faixas-sugestao" maxlength="40" value="{{ ultima_faixa }}" placeholder="Ex.: 4-6, 11 e 13 anos, adulto">
         <datalist id="faixas-sugestao">{% for f in crate::historias::FAIXAS %}<option value="{{ f }}">{% endfor %}</datalist>
       </label>
+      <label data-ia-caixa hidden>IA que escreve <small class="suave">(vale para “Gerar com IA”)</small>
+        <select name="ia" data-ia><option value="">🤖 Automático</option></select>
+      </label>
       <label>Páginas <small class="suave">(até 30)</small>
         <input type="number" name="paginas" min="4" max="30" step="1" placeholder="Automático (pela idade)" title="Vazio: a IA escolhe pela idade (6 a 14 páginas)">
       </label>
@@ -84,5 +87,6 @@
 </main>
 <script src="/briefing.js?v={{ crate::web::versao() }}" defer></script>
 <script src="/material.js?v={{ crate::web::versao() }}" defer></script>
+<script src="/ia-escolha.js?v={{ crate::web::versao() }}" defer></script>
 <script src="/busca.js?v={{ crate::web::versao() }}" defer></script>
 {% endblock %}

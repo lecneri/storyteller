@@ -527,7 +527,7 @@ window.EditorPaineis = function (E) {
     ajuda.ocupado = true; ajuda.msg = '⏳ A IA está ajustando a história (de 30 s a 2 min)…'; desenhar();
     try {
       const r = await fetch(location.pathname + '/ajuda-ia', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pedido: ajuda.pedido }) });
+        body: JSON.stringify({ pedido: ajuda.pedido, ia: window.St.ia ? window.St.ia.lembrada() : '' }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
       const fim = Date.now() + 8 * 60 * 1000;
@@ -606,6 +606,7 @@ window.EditorPaineis = function (E) {
       el('small', { class: 'suave' }, 'Diga o que mudar. A IA devolve a história ajustada aqui no editor; as imagens das páginas continuam. Nada é salvo até você clicar em 💾 Salvar.'),
       pedido,
       el('div', { class: 'linha' },
+        window.St.ia ? el('label', { class: 'check', 'data-ia-caixa': '', hidden: true }, 'IA ', window.St.ia.seletor()) : null,
         el('button', { type: 'button', class: 'pequeno', disabled: ajuda.ocupado, onclick: pedirAjuda }, '✨ Pedir à IA'),
         el('button', { type: 'button', class: 'pequeno secundario', disabled: ajuda.ocupado, onclick: promptAjuda }, '📋 Usar outra IA'),
         ajuda.backup ? el('button', { type: 'button', class: 'pequeno secundario', onclick: () => {

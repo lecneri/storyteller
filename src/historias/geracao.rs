@@ -255,8 +255,14 @@ pub async fn executar_geracao(st: &AppState, payload: &Value) -> anyhow::Result<
     let id: Uuid = payload["historia_id"].as_str().unwrap_or_default().parse()?;
     let p = preparar(st, id).await?;
     // "pago": a família escolheu seguir para a API paga depois que as assinaturas falharam.
-    let resposta = ia::gerar_texto_com(st, p.familia_id, &p.pedido, payload["pago"].as_bool() == Some(true)).await?;
-    gravar(st, id, &p, &resposta).await
+    // "ia": a IA que a família escolheu para esta geração (vazio = a ordem automática).
+    let escolha = payload["ia"].as_str().unwrap_or_default();
+    let resposta = ia::gerar_texto_por(st, p.familia_id, &p.pedido, escolha, payload["pago"].as_bool() == Some(true)).await?;
+    gravar(st, id, &p, &resposta).await?;
+    if let Some(nome) = ia::ultima_usada(st, p.familia_id).await {
+        sqlx::query("UPDATE conteudo.historias SET escrita_por = $2 WHERE id = $1").bind(id).bind(nome).execute(&st.db).await?;
+    }
+    Ok(())
 }
 
 /// Texto único para colar em outra IA (ChatGPT, Gemini...): instruções, pedido e formato da resposta.

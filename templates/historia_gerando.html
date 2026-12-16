@@ -9,7 +9,9 @@
       <h2>😕 Não deu para gerar</h2>
       <p class="erro">{{ e }}</p>
       <div class="linha" style="justify-content:center">
-        <form method="post" action="/historias/{{ id }}/regerar"><button>Tentar de novo</button></form>
+        <form method="post" action="/historias/{{ id }}/regerar" class="linha">
+          <label data-ia-caixa hidden class="check">IA <select name="ia" data-ia><option value="">🤖 Automático</option></select></label>
+          <button>Tentar de novo</button></form>
         {% if e.starts_with(crate::ia::PRECISA_PAGAR) %}
         <form method="post" action="/historias/{{ id }}/regerar"><input type="hidden" name="pago" value="1"><button class="secundario">💳 Usar a API paga</button></form>
         <a class="botao secundario" href="#outra-ia">✍️ Fazer manual (outra IA)</a>
@@ -49,6 +51,7 @@
   </section>
   <script src="/importar.js?v={{ crate::web::versao() }}" defer></script>
   {% endif %}
+  <script src="/ia-escolha.js?v={{ crate::web::versao() }}" defer></script>
   <p class="largo linha" style="justify-content:space-between"><a href="/historias">← Histórias</a>
     {% if pode_apagar %}<form method="post" action="/historias/{{ id }}/apagar" class="inline" onsubmit="return confirm('Apagar esta história?')"><button class="link perigo">🗑 Apagar esta história</button></form>{% endif %}</p>
 </main>

@@ -227,6 +227,143 @@ pub async fn gerar_texto_com(st: &crate::AppState, familia: uuid::Uuid, p: &Pedi
     bail!("Nenhuma IA conseguiu gerar: {}", erros.join(" | "))
 }
 
+/// Nome de uma IA de texto para a tela: `via` = "cli", "familia" ou "sistema".
+pub fn nome_da_fonte(via: &str, qual: &str) -> String {
+    let quem = match qual {
+        "claude" | "anthropic" => "Claude",
+        "codex" | "openai" => "ChatGPT",
+        "agy" => "Antigravity",
+        "gemini" => "Gemini",
+        "kimi" => "Kimi",
+        outro => outro,
+    };
+    let de = match via {
+        "cli" => "assinatura",
+        "familia" | "chave_familia" => "chave da família",
+        "sistema" | "chave_sistema" => "chave do sistema",
+        "gratis" => "gratuito",
+        _ => via,
+    };
+    format!("{quem} ({de})")
+}
+
+/// O que a família configurou para texto: assinaturas (CLIs) liberadas, se pode usar a chave do sistema, se ainda
+/// está dentro do limite semanal (do que o admin paga) e os ajustes de cada CLI.
+async fn config_texto(st: &crate::AppState, familia: uuid::Uuid) -> anyhow::Result<(Vec<String>, bool, bool, Value)> {
+    let (clis, sistema, limites, ajustes): (Vec<String>, bool, Value, Value) = sqlx::query_as(
+        "SELECT COALESCE(c.clis, '{}'), COALESCE(c.usar_chave_sistema, false), COALESCE(c.limites, '{}'), COALESCE(c.cli_ajustes, '{}')
+           FROM acesso.familias f LEFT JOIN ia.config_familia c ON c.familia_id = f.id WHERE f.id = $1",
+    )
+    .bind(familia)
+    .fetch_one(&st.db)
+    .await?;
+    let usado: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ia.uso WHERE familia_id = $1 AND tarefa = 'texto' AND criado_em > now() - interval '7 days'
+            AND via IN ('cli', 'chave_sistema')",
+    )
+    .bind(familia)
+    .fetch_one(&st.db)
+    .await?;
+    Ok((clis, sistema, limites["historias_semana"].as_i64().is_none_or(|l| usado < l), ajustes))
+}
+
+/// As IAs de texto que a família pode escolher na hora de gerar: (id, nome). O id é "cli:claude", "familia:gemini"
+/// ou "sistema:anthropic"; sem escolha vale a ordem automática de `gerar_texto`.
+pub async fn opcoes_texto(st: &crate::AppState, familia: uuid::Uuid) -> anyhow::Result<Vec<(String, String)>> {
+    let (clis, sistema, _, _) = config_texto(st, familia).await?;
+    let mut v: Vec<(String, String)> = Vec::new();
+    for c in clis.iter().filter(|c| ["agy", "codex", "claude"].contains(&c.as_str())) {
+        v.push((format!("cli:{c}"), nome_da_fonte("cli", c)));
+    }
+    for (prov, ..) in chaves(st, Some(familia)).await? {
+        v.push((format!("familia:{prov}"), nome_da_fonte("familia", &prov)));
+    }
+    if sistema {
+        for (prov, ..) in chaves(st, None).await? {
+            v.push((format!("sistema:{prov}"), nome_da_fonte("sistema", &prov)));
+        }
+    }
+    v.dedup();
+    Ok(v)
+}
+
+/// A escolha da família vinda do formulário: só passa um id que ela pode usar ("" = automático).
+pub async fn escolha_valida(st: &crate::AppState, familia: uuid::Uuid, escolha: &str) -> String {
+    let e = escolha.trim();
+    if e.is_empty() {
+        return String::new();
+    }
+    match opcoes_texto(st, familia).await {
+        Ok(ops) if ops.iter().any(|(id, _)| id == e) => e.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Gera texto SÓ pela IA escolhida ("cli:claude", "familia:gemini", "sistema:anthropic"); "" = `gerar_texto`.
+/// Se ela falhar, não tenta outra: o erro diz qual falhou e a família decide.
+pub async fn gerar_texto_por(st: &crate::AppState, familia: uuid::Uuid, p: &PedidoTexto, escolha: &str, pago_ok: bool) -> anyhow::Result<Value> {
+    let Some((via, qual)) = escolha.trim().split_once(':') else {
+        return gerar_texto_com(st, familia, p, pago_ok).await;
+    };
+    let (clis, sistema, dentro_do_limite, ajustes) = config_texto(st, familia).await?;
+    let nome = nome_da_fonte(via, qual);
+    let sem_limite = || anyhow::anyhow!("O limite de uso da IA desta semana foi atingido. Escolha outra IA ou tente de novo em alguns dias.");
+    let r = match via {
+        "cli" => {
+            if !clis.iter().any(|c| c == qual) || !["agy", "codex", "claude"].contains(&qual) {
+                bail!("{nome} não está liberada para esta família. Escolha outra IA.");
+            }
+            if !dentro_do_limite {
+                return Err(sem_limite());
+            }
+            if qual == "agy" && !p.imagens.is_empty() {
+                bail!("{nome} não aceita imagens anexadas. Escolha outra IA.");
+            }
+            cli::texto(qual, p, &AjusteCli::de(&ajustes, qual)).await.map(|(v, modelo)| (v, "cli", modelo))
+        }
+        "familia" | "sistema" => {
+            if via == "sistema" && !sistema {
+                bail!("{nome} não está liberada para esta família. Escolha outra IA.");
+            }
+            if via == "sistema" && !dentro_do_limite {
+                return Err(sem_limite());
+            }
+            let Some((prov, chave, modelo)) = chaves(st, (via == "familia").then_some(familia)).await?.into_iter().find(|(pr, ..)| pr == qual) else {
+                bail!("{nome}: a chave não está mais cadastrada. Escolha outra IA.");
+            };
+            por_api(&prov, &chave, modelo.as_deref(), p).await.map(|v| (v, if via == "familia" { "chave_familia" } else { "chave_sistema" }, modelo))
+        }
+        _ => return gerar_texto_com(st, familia, p, pago_ok).await,
+    };
+    match r {
+        Ok((v, via_uso, modelo)) => {
+            registrar_uso(st, familia, via_uso, qual, modelo.as_deref()).await;
+            Ok(v)
+        }
+        Err(e) => bail!("{nome} não conseguiu gerar: {}. Tente de novo, escolha outra IA ou use \"Automático\".", resumo(&format!("{e:#}"))),
+    }
+}
+
+/// A IA do último texto gerado para a família (para anotar na história quem escreveu).
+pub async fn ultima_usada(st: &crate::AppState, familia: uuid::Uuid) -> Option<String> {
+    let (via, prov): (String, String) =
+        sqlx::query_as("SELECT via, provedor FROM ia.uso WHERE familia_id = $1 AND tarefa = 'texto' ORDER BY id DESC LIMIT 1")
+            .bind(familia)
+            .fetch_optional(&st.db)
+            .await
+            .ok()??;
+    Some(nome_da_fonte(&via, &prov))
+}
+
+/// GET /ia/opcoes — as IAs de texto que a família pode escolher (para as listas "IA" das telas).
+pub async fn opcoes_rota(axum::extract::State(st): axum::extract::State<crate::AppState>, s: crate::auth::Sessao) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match opcoes_texto(&st, s.familia_id).await {
+        Ok(ops) => axum::Json(serde_json::json!(ops.into_iter().map(|(id, nome)| serde_json::json!({ "id": id, "nome": nome })).collect::<Vec<_>>())).into_response(),
+        Err(e) => crate::web::erro_interno(e),
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -238,6 +375,13 @@ mod testes {
         assert_eq!(extrair_json("Claro! Aqui está: {\"a\": {\"b\": 3}} Espero ter ajudado.").unwrap()["a"]["b"], 3);
         assert!(extrair_json("sem json aqui").is_err());
         assert!(extrair_json("{ quebrado").is_err());
+    }
+
+    #[test]
+    fn nomes_das_fontes() {
+        assert_eq!(nome_da_fonte("cli", "claude"), "Claude (assinatura)");
+        assert_eq!(nome_da_fonte("chave_familia", "gemini"), "Gemini (chave da família)");
+        assert_eq!(nome_da_fonte("sistema", "openai"), "ChatGPT (chave do sistema)");
     }
 
     #[test]

@@ -402,6 +402,7 @@
             onclick: () => { modo = m; try { localStorage.setItem('editor-modo', m); } catch (_) { /* */ } desenhar(); } },
             m === 'lista' ? '📜 Lista' : '🎠 Carrossel')))),
       dados.briefing ? el('p', { class: 'suave' }, el('em', {}, 'Briefing: '), dados.briefing) : null,
+      dados.escrita_por ? el('p', { class: 'suave' }, '✍️ Texto escrito por: ', dados.escrita_por) : null,
       (dados.continua || []).length ? el('p', { class: 'suave' }, '📚 Continua de: ',
         dados.continua.map((c, i) => [i ? ', ' : '', el('a', { href: '/historias/' + c.id }, c.titulo)])) : null,
       // Painéis lado a lado (fechados viram "botões"); o aberto ocupa a linha inteira.
