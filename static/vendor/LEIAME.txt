@@ -1,0 +1,1 @@
+Tom Select 2.7.0 (https://tom-select.js.org) — licença Apache-2.0. Arquivos copiados do pacote npm "tom-select" (dist/), sem alterações.

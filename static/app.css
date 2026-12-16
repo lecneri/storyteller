@@ -405,3 +405,19 @@ html, body { overflow-x:clip; }
 .linha-voz select { flex:1 1 auto; min-width:0; }
 .chip { max-width:100%; }
 .avatar-narrador { display:grid; place-items:center; background:var(--fundo); font-size:18px; }
+
+/* Listas com busca (Tom Select, nas de voz): cores e cantos do app, também no tema escuro. */
+.ts-wrapper { min-width:min(240px, 100%); max-width:100%; flex:1 1 200px; }
+.ts-wrapper .ts-control, .ts-wrapper.single.input-active .ts-control { background:var(--fundo); color:var(--texto); border:1px solid var(--borda); border-radius:10px; padding:10px 12px; font:inherit; box-shadow:none; }
+.ts-wrapper .ts-control input { color:var(--texto); font:inherit; }
+.ts-wrapper .ts-control input::placeholder { color:var(--suave); }
+/* Aberta para procurar: a voz atual some do campo (fica só o que se digita). */
+.ts-wrapper.single.dropdown-active .ts-control .item { display:none; }
+.ts-dropdown { background:var(--cartao); color:var(--texto); border:1px solid var(--borda); border-radius:10px; font:inherit; overflow:hidden; z-index:1000; box-shadow:0 6px 24px rgba(0,0,0,.25); }
+.ts-dropdown .ts-dropdown-content { max-height:min(50vh, 360px); }
+.ts-dropdown .optgroup-header { background:var(--cartao); color:var(--suave); font-size:.85em; font-weight:600; }
+.ts-dropdown .option { padding:8px 12px; }
+.ts-dropdown .active { background:var(--cor); color:#fff; }
+.ts-dropdown .no-results { color:var(--suave); padding:8px 12px; }
+.ts-dropdown [data-selectable] .highlight { background:rgba(255,122,69,.3); border-radius:2px; }
+.ts-wrapper .ts-control { scroll-margin-top:70px; }

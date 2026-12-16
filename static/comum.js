@@ -30,6 +30,42 @@
     return j;
   }
 
+  // Lista comprida (as de voz) com busca: no primeiro toque vira um Tom Select (a biblioteca só é baixada então).
+  // O <select> continua valendo: a escolha muda o valor dele e dispara "change" como antes.
+  let tomSelectP = null;
+  const carregarTomSelect = () => (tomSelectP = tomSelectP || new Promise((ok, erro) => {
+    // O estilo da biblioteca entra antes do app.css, para as cores do app (tema escuro) valerem.
+    document.head.prepend(el('link', { rel: 'stylesheet', href: '/vendor/tom-select.min.css' }));
+    const s = el('script', { src: '/vendor/tom-select.base.min.js' });
+    s.onload = ok; s.onerror = () => { tomSelectP = null; erro(new Error('sem busca')); };
+    document.head.append(s);
+  }));
+  function comBusca(sel) {
+    const abrir = (e) => {
+      if (sel.tomselect || sel.disabled) return;
+      if (e.type === 'keydown' && !['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      carregarTomSelect().then(() => {
+        if (sel.tomselect || !sel.isConnected) return;
+        const ts = new window.TomSelect(sel, {
+          maxOptions: null, allowEmptyOption: true, dropdownParent: 'body', hidePlaceholder: false, placeholder: 'Digite para procurar…',
+          render: { no_results: () => { const d = document.createElement('div'); d.className = 'no-results'; d.textContent = 'Nada com esse nome'; return d; } },
+        });
+        // A tela pode ser redesenhada depois da escolha: sem o <select>, a lista solta no fim da página sai junto.
+        const limpar = () => setTimeout(() => { if (!sel.isConnected) ts.destroy(); }, 0);
+        ts.on('change', limpar); ts.on('dropdown_close', limpar);
+        // Em tela pequena a lista pode abrir abaixo da borda: sobe o campo para ela caber.
+        ts.on('dropdown_open', (dd) => setTimeout(() => {
+          if (dd.getBoundingClientRect().bottom > window.innerHeight) ts.control.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }, 0));
+        ts.focus(); ts.open();
+      }).catch(() => { sel.removeEventListener('mousedown', abrir); sel.removeEventListener('keydown', abrir); sel.focus(); });
+    };
+    sel.addEventListener('mousedown', abrir);
+    sel.addEventListener('keydown', abrir);
+    return sel;
+  }
+
   // <select> de voz: vozes grátis + as da conta ElevenLabs da família (dados vem de GET /vozes).
   // Muda `voz` (motor, id, nome, reserva) e chama depois() a cada troca.
   function seletorVoz(dados, voz, depois) {
@@ -42,13 +78,13 @@
     const grupos = [el('optgroup', { label: 'Vozes grátis' }, dados.vozes.map((v) => opcao('edge', v)))];
     if ((dados.gemini || []).length) grupos.unshift(el('optgroup', { label: 'Gemini (pagas, mais expressivas)' }, dados.gemini.map((v) => opcao('gemini', v))));
     if (eleven.length) grupos.unshift(el('optgroup', { label: 'ElevenLabs (usa créditos)' }, eleven.map((v) => opcao('eleven', v))));
-    return el('select', { onchange: (e) => {
+    return comBusca(el('select', { onchange: (e) => {
       const [motor, id] = e.target.value.split(':');
       const v = eleven.find((x) => x.id === id);
       Object.assign(voz, motor === 'eleven' ? { motor, id, nome: v.nome, reserva: v.reserva, tom: 0 }
         : motor === 'gemini' ? { motor, id, nome: id, reserva: '', tom: 0, velocidade: 0 } : { motor, id, nome: '', reserva: '' });
       if (depois) depois();
-    } }, grupos);
+    } }, grupos));
   }
 
   // Área para colar (Ctrl+V), arrastar ou usar o botão "📋 Colar" junto de um <input type=file>.
@@ -142,7 +178,7 @@
     return caixa;
   }
 
-  raiz.St = { el, aviso, postJson, seletorVoz, zonaColar };
+  raiz.St = { el, aviso, postJson, seletorVoz, comBusca, zonaColar };
 })(window);
 
 // Menu superior: destaca a seção atual (Estantes só na página inicial e nas estantes).

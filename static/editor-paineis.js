@@ -269,6 +269,7 @@ window.EditorPaineis = function (E) {
       el('optgroup', { label: 'Vozes grátis' }, opcoes(false)),
       vozesSistema.some((v) => v.id.startsWith('gemini:')) ? el('optgroup', { label: 'Gemini (pagas, mais expressivas)' }, opcoes(true)) : null);
     sel.value = estado.vozes[p.slug] || '';
+    window.St.comBusca(sel);
     return el('span', { class: 'linha-voz' }, sel,
       el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir esta voz', onclick: (e) => sel.value
         ? previaVoz({ sistema: sel.value }, e.currentTarget)
@@ -339,6 +340,7 @@ window.EditorPaineis = function (E) {
       vozesSistema.some((v) => v.id.startsWith('gemini:')) ? el('optgroup', { label: 'Gemini (pagas, mais expressivas)' },
         vozesSistema.filter((v) => v.id.startsWith('gemini:')).map((v) => el('option', { value: v.id }, '✨ ' + v.nome))) : null);
     sel.value = atual;
+    window.St.comBusca(sel);
     return el('span', { class: 'linha-voz' }, sel,
       el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir esta voz',
         onclick: (e) => sel.value && previaVoz({ sistema: sel.value }, e.currentTarget) }, '▶'));
