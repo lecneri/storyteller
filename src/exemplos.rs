@@ -22,29 +22,11 @@ static GERANDO: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
 /// Resultado do último lote de cada família com falha: (família, "N falharam: motivo").
 static FALHAS: Mutex<Vec<(Uuid, String)>> = Mutex::new(Vec::new());
 
-/// As vozes pagas da família: as do Gemini (com chave) e as da conta ElevenLabs (com chave). (voz, nome, grupo)
+/// As vozes pagas da família (do catálogo): as do Gemini e as da conta ElevenLabs. (voz, nome, grupo)
 async fn vozes_pagas(st: &AppState, familia: Uuid) -> (Vec<(Voz, String, &'static str)>, Option<String>) {
-    let mut v = Vec::new();
-    let mut erro = None;
-    if crate::voz_gemini::chave(st, familia).await.is_some() {
-        for g in crate::voz_gemini::lista_json() {
-            let id = g["id"].as_str().unwrap_or_default();
-            let voz = Voz { motor: "gemini".into(), id: id.into(), tom: 0, velocidade: 0, nome: String::new(), reserva: String::new() }.validada();
-            v.push((voz, g["nome"].as_str().unwrap_or(id).to_string(), "Gemini"));
-        }
-    }
-    if let Some((k, _)) = crate::elevenlabs::chave_da_familia(st, familia).await {
-        match crate::elevenlabs::vozes(&k).await {
-            Ok(lista) => {
-                for x in lista {
-                    let voz = Voz { motor: "eleven".into(), id: x.id, tom: 0, velocidade: 0, nome: x.nome.clone(), reserva: x.reserva }.validada();
-                    v.push((voz, x.nome, "ElevenLabs"));
-                }
-            }
-            Err(e) => erro = Some(format!("ElevenLabs: {e:#}")),
-        }
-    }
-    (v, erro)
+    let c = crate::vozes::catalogo(st, familia, true).await;
+    let erro = c.eleven_erro.as_ref().map(|e| format!("ElevenLabs: {e}"));
+    (c.pagas(), erro)
 }
 
 /// GET /vozes/exemplos: as vozes pagas e se cada uma já tem exemplo.

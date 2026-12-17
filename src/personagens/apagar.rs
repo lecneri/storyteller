@@ -13,11 +13,7 @@ use crate::{auth::Sessao, tts::Voz, AppState};
 
 /// Quem fala no lugar do personagem: a voz dele como voz direta ("voz:<id>", "voz:gemini:<id>", "voz:eleven:<id>").
 pub fn quem_da_voz(voz: &Voz) -> String {
-    match voz.motor.as_str() {
-        "gemini" => format!("voz:gemini:{}", voz.id),
-        "eleven" => format!("voz:eleven:{}{}", voz.id, if voz.reserva.contains("Thalita") { ":f" } else { "" }),
-        _ => format!("voz:{}", voz.id),
-    }
+    format!("voz:{}", crate::vozes::id_direto(voz))
 }
 
 /// Tira o personagem `slug` do conteúdo de uma história. Devolve se mudou algo.

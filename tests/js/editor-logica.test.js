@@ -75,8 +75,10 @@ test('secundário vira personagem: voz, falas e cenas', () => {
       { quem: 'voz:en-US-RogerNeural', nome: 'Outro', texto: 'b' },
     ] },
   ];
-  assert.deepEqual(L.vozDoSecundario(paginas, 'Pirata'), { motor: 'edge', id: 'en-US-GuyNeural', tom: -25, velocidade: 0 });
-  assert.equal(L.vozDoSecundario(paginas, 'Fantasma'), null);
+  const catalogo = [{ id: 'en-US-GuyNeural', voz: { motor: 'edge', id: 'en-US-GuyNeural', tom: 0, velocidade: 0, nome: '', reserva: '' } }];
+  assert.deepEqual(L.vozDoSecundario(paginas, 'Pirata', catalogo), { motor: 'edge', id: 'en-US-GuyNeural', tom: -25, velocidade: 0, nome: '', reserva: '' });
+  assert.equal(L.vozDoSecundario(paginas, 'Fantasma', catalogo), null);
+  assert.equal(L.vozDoSecundario(paginas, 'Outro', catalogo), null, 'voz fora do catálogo: fica a padrão');
   L.secundarioVirouPersonagem(paginas, 'Pirata', 'pirata');
   assert.deepEqual(paginas[0].blocos[1], { quem: 'pirata', texto: 'Arrr' });
   assert.equal(paginas[0].blocos[2].quem, 'voz:en-US-RogerNeural');
@@ -227,10 +229,15 @@ test('voz do narrador trocada só nesta história', () => {
   assert.equal(L.chaveVoz({ quem: 'narrador' }, {}), 'narrador');
 });
 
-test('vozes da ElevenLabs: grupo e voz do secundário', () => {
-  assert.equal(L.grupoDaVoz('eleven:21m00Tcm4TlvDq8ikWAM:f'), 'eleven');
-  assert.equal(L.grupoDaVoz('gemini:Kore'), 'gemini');
-  assert.equal(L.grupoDaVoz('pt-BR-AntonioNeural'), 'gratis');
-  const paginas = [{ blocos: [{ quem: 'voz:eleven:21m00Tcm4TlvDq8ikWAM:f', nome: 'Fada', texto: 'Oi' }] }];
-  assert.deepEqual(L.vozDoSecundario(paginas, 'Fada'), { motor: 'eleven', id: '21m00Tcm4TlvDq8ikWAM', nome: 'Fada', reserva: 'pt-BR-ThalitaMultilingualNeural', tom: 0, velocidade: 0 });
+test('secundário com voz paga vira personagem com a voz do catálogo', () => {
+  const eleven = { motor: 'eleven', id: '21m00Tcm4TlvDq8ikWAM', nome: 'Bella', reserva: 'pt-BR-ThalitaMultilingualNeural', tom: 0, velocidade: 0 };
+  const gemini = { motor: 'gemini', id: 'Kore', nome: 'Kore', reserva: 'pt-BR-ThalitaMultilingualNeural', tom: 0, velocidade: 0 };
+  const catalogo = [{ id: 'eleven:21m00Tcm4TlvDq8ikWAM:f', voz: eleven }, { id: 'gemini:Kore', voz: gemini }];
+  const paginas = [{ blocos: [
+    { quem: 'voz:eleven:21m00Tcm4TlvDq8ikWAM:f', nome: 'Fada', tom: 30, velocidade: 10, texto: 'Oi' },
+    { quem: 'voz:gemini:Kore|20|10', nome: 'Bruxa', tom: 20, velocidade: 10, texto: 'Ha' },
+  ] }];
+  // ElevenLabs: sem tom, com a velocidade da fala. Gemini: nenhum dos dois.
+  assert.deepEqual(L.vozDoSecundario(paginas, 'Fada', catalogo), { ...eleven, velocidade: 10 });
+  assert.deepEqual(L.vozDoSecundario(paginas, 'Bruxa', catalogo), gemini);
 });

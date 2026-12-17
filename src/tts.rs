@@ -190,7 +190,7 @@ fn motor_padrao() -> String {
 }
 
 impl Voz {
-    fn nova(id: &str, tom: i32, velocidade: i32) -> Self {
+    pub fn nova(id: &str, tom: i32, velocidade: i32) -> Self {
         Voz { motor: "edge".into(), id: id.into(), tom, velocidade, nome: String::new(), reserva: String::new() }
     }
     /// Garante valores aceitos (voz conhecida e ajustes dentro dos limites).

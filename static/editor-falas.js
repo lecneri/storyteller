@@ -48,14 +48,19 @@ window.EditorFalas = function (E) {
   }
 
   // Prévia de uma voz na lista: personagem (com a voz dele) ou voz do sistema.
+  // O objeto de voz de um id direto, como o catálogo dá (a prévia e o servidor falam essa língua).
+  function vozDoCatalogo(id) {
+    const e = window.St.vozes.achar(E.catalogoVozes, id);
+    if (!e) throw new Error('essa voz não está mais na lista');
+    return e.voz;
+  }
+
   async function previaVoz(op, botao) {
     botao.textContent = '⏳';
     try {
       const r = op.sistema
         ? await fetch('/tts/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ voz: op.sistema.startsWith('gemini:') ? { motor: 'gemini', id: op.sistema.slice(7), tom: 0, velocidade: 0 }
-              : op.sistema.startsWith('eleven:') ? { motor: 'eleven', id: op.sistema.split(':')[1], nome: '', reserva: op.sistema.endsWith(':f') ? 'pt-BR-ThalitaMultilingualNeural' : 'pt-BR-AntonioNeural', tom: 0, velocidade: 0 }
-              : { motor: 'edge', id: op.sistema, tom: 0, velocidade: 0 }, exemplo: true }) })
+            body: JSON.stringify({ voz: vozDoCatalogo(op.sistema), exemplo: true }) })
         : await fetch(location.pathname + '/bloco-audio', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ quem: op.valor, texto: op.valor === 'narrador' ? 'Era uma vez, num lugar muito distante…' : 'Oi! Eu sou ' + op.nome + '!' }) });
       const j = await r.json();
@@ -82,12 +87,9 @@ window.EditorFalas = function (E) {
         return [{ valor: p.slug, nome: p.nome, rot: p.nome },
           ...(vs.length > 1 ? vs.map((v) => ({ valor: p.slug, variante: v.slug, nome: p.nome, rot: '↳ ' + v.nome })) : [])];
       }),
-      { grupo: 'Outras vozes (sem personagem)' },
-      ...vozesSistema.filter((v) => E.L.grupoDaVoz(v.id) === 'gratis').map((v) => ({ valor: 'voz:' + v.id, sistema: v.id, nome: v.nome.split(' · ')[0], rot: '🎭 ' + v.nome })),
-      ...(vozesSistema.some((v) => E.L.grupoDaVoz(v.id) === 'eleven') ? [{ grupo: 'Vozes da ElevenLabs (usam créditos)' }] : []),
-      ...vozesSistema.filter((v) => E.L.grupoDaVoz(v.id) === 'eleven').map((v) => ({ valor: 'voz:' + v.id, sistema: v.id, nome: v.nome.split(' · ')[0], rot: '🎙️ ' + v.nome })),
-      ...(vozesSistema.some((v) => v.id.startsWith('gemini:')) ? [{ grupo: 'Vozes do Gemini (pagas, mais expressivas)' }] : []),
-      ...vozesSistema.filter((v) => v.id.startsWith('gemini:')).map((v) => ({ valor: 'voz:' + v.id, sistema: v.id, nome: v.nome.split(' · ')[0], rot: '✨ ' + v.nome })),
+      // Vozes sem personagem: os grupos do catálogo (ElevenLabs, Gemini, grátis), como vierem.
+      ...E.catalogoVozes.flatMap((g) => [{ grupo: 'Sem personagem · ' + g.rotulo },
+        ...g.vozes.map((v) => ({ valor: 'voz:' + v.id, sistema: v.id, nome: v.nome.split(' · ')[0], rot: g.icone + ' ' + v.nome }))]),
     ];
     const vNaCena = (cenaDe(b.quem) || {}).variante;
     const vNome = vNaCena && ((((personagem(b.quem) || {}).variantes || []).filter((v) => !v.arquivada).length > 1

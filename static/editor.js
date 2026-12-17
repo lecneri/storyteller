@@ -34,14 +34,16 @@
   const mudou = () => { sujo = true; alteracoes++; status.textContent = 'Alterações não salvas'; };
 
   const personagem = (slug) => personagens.find((p) => p.slug === slug);
-  const vozesSistema = dados.vozes_sistema || [];
-  // As vozes da conta ElevenLabs da família chegam depois (GET /vozes consulta a ElevenLabs): entram na mesma lista
-  // como "eleven:<id>" (":f" = voz feminina, para a voz grátis de reserva) e a tela é redesenhada.
+  // Catálogo de vozes (src/vozes.rs): chega sem as da ElevenLabs, para a tela abrir logo; o inteiro vem de GET /vozes
+  // (que consulta a conta da família) e a tela é redesenhada. `vozesSistema` é a lista corrida do mesmo catálogo.
+  const catalogoVozes = dados.catalogo_vozes || [];
+  const vozesSistema = window.St.vozes.plana(catalogoVozes);
   fetch('/vozes').then((r) => (r.ok ? r.json() : {})).then((j) => {
-    const novas = (j.eleven || []).map((v) => ({ id: 'eleven:' + v.id + ((v.reserva || '').includes('Thalita') ? ':f' : ''), nome: v.nome }))
-      .filter((v) => !vozesSistema.some((x) => x.id.split(':')[1] === v.id.split(':')[1] && x.id.startsWith('eleven:')));
-    if (novas.length) { vozesSistema.push(...novas); desenhar(); }
-  }).catch(() => { /* sem ElevenLabs: as listas ficam com as outras vozes */ });
+    if (!j.catalogo || JSON.stringify(j.catalogo) === JSON.stringify(catalogoVozes)) return;
+    catalogoVozes.splice(0, catalogoVozes.length, ...j.catalogo);
+    vozesSistema.splice(0, vozesSistema.length, ...window.St.vozes.plana(catalogoVozes));
+    desenhar();
+  }).catch(() => { /* sem resposta: as listas ficam com o que já veio */ });
   // Regras sem tela (static/editor-logica.js), com o contexto desta história.
   const L = window.EditorLogica;
   const { chaveVoz, promptAnimacao } = L;
@@ -449,7 +451,7 @@
 
   // ───────────── Partes do editor (editor-falas.js, editor-imagens.js, editor-paineis.js) ─────────────
   // Elas recebem em E o estado e as funções comuns; o que muda de valor (sujo, capa) é lido por E.
-  const E = { L, aviso, cenarios, chaveVoz, copiarTexto, ctxImagem, dados, desenhar, el, estado, lugaresFamilia, miniatura, mudou, nomeVoz, pedidoDaPagina, personagem, personagens, postJson, promptImagem, raiz, rascunho, salvar, vozesSistema, promptAnimacao,
+  const E = { L, aviso, catalogoVozes, cenarios, chaveVoz, copiarTexto, ctxImagem, dados, desenhar, el, estado, lugaresFamilia, miniatura, mudou, nomeVoz, pedidoDaPagina, personagem, personagens, postJson, promptImagem, raiz, rascunho, salvar, vozesSistema, promptAnimacao,
     capa: dados.capa || null, get sujo() { return sujo; } };
   const { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora } = window.EditorFalas(E);
   Object.assign(E, { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora });

@@ -36,6 +36,7 @@ mod tts;
 mod util;
 mod video;
 mod voz_gemini;
+mod vozes;
 mod web;
 
 use std::{net::SocketAddr, path::PathBuf};

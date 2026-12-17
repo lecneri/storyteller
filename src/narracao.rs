@@ -26,23 +26,13 @@ fn audio_json(a: &tts::Audio) -> Value {
     json!({ "audio": format!("/midia/{}", a.arquivo), "duracao": a.duracao, "palavras": a.palavras })
 }
 
-/// GET /vozes: lista de vozes + as vozes atuais da família.
+/// GET /vozes: o catálogo de vozes da família (`vozes::catalogo`) + as vozes atuais do narrador e dos personagens.
 pub async fn vozes(State(st): State<AppState>, s: Sessao) -> Response {
-    // Vozes da conta ElevenLabs da família (se ela cadastrou a chave).
-    let (eleven, eleven_erro) = match crate::elevenlabs::chave_da_familia(&st, s.familia_id).await {
-        None => (Vec::new(), None),
-        Some((k, _)) => match crate::elevenlabs::vozes(&k).await {
-            Ok(v) => (v.into_iter().map(|x| json!({ "id": x.id, "nome": x.nome, "reserva": x.reserva })).collect(), None),
-            Err(e) => (Vec::new(), Some(format!("{e:#}"))),
-        },
-    };
+    let c = crate::vozes::catalogo(&st, s.familia_id, true).await;
     match tts::vozes_da_familia(&st, s.familia_id).await {
         Ok(v) => Json(json!({
-            "eleven": eleven,
-            "eleven_erro": eleven_erro,
-            // Vozes do Gemini (pagas), se a família (ou o sistema) tem chave do Gemini.
-            "gemini": if crate::voz_gemini::chave(&st, s.familia_id).await.is_some() { crate::voz_gemini::lista_json() } else { Vec::new() },
-            "vozes": tts::VOZES.iter().map(|(id, nome)| json!({ "id": id, "nome": nome })).collect::<Vec<_>>(),
+            "catalogo": c.json(),
+            "eleven_erro": c.eleven_erro,
             "narrador": v.narrador,
             "personagens": v.personagens.into_iter().map(|(s, v)| json!({ "slug": s, "voz": v })).collect::<Vec<_>>(),
         }))

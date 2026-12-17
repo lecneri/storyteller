@@ -17,11 +17,6 @@
   }
 
   // "Guy · homem, animado" → "Guy".
-  // De que grupo é uma voz direta: 'gemini' ("gemini:Kore"), 'eleven' ("eleven:<id>") ou 'gratis'.
-  function grupoDaVoz(id) {
-    return (id || '').startsWith('gemini:') ? 'gemini' : (id || '').startsWith('eleven:') ? 'eleven' : 'gratis';
-  }
-
   function nomeVoz(vozesSistema, id) {
     return ((vozesSistema.find((v) => v.id === id) || {}).nome || id).split(' · ')[0];
   }
@@ -218,14 +213,14 @@
       '\nCena: ' + (pag.cena || '');
   }
 
-  // Voz das falas de um secundário (a da primeira fala com voz do sistema), para virar a voz do personagem.
-  function vozDoSecundario(paginas, nome) {
+  // Voz das falas de um secundário (a da primeira fala com voz direta), para virar a voz do personagem.
+  // `vozes` é o catálogo em lista ([{ id, voz }]): a voz vem de lá, com o tom e a velocidade da fala quando ela aceita.
+  function vozDoSecundario(paginas, nome, vozes) {
     for (const p of paginas) for (const b of p.blocos || []) {
       if (b.quem.startsWith('voz:') && b.nome === nome) {
-        const id = b.quem.slice(4);
-        if (id.startsWith('gemini:')) return { motor: 'gemini', id: id.slice(7), tom: 0, velocidade: 0 };
-        if (id.startsWith('eleven:')) return { motor: 'eleven', id: id.split(':')[1], nome: nome, reserva: id.endsWith(':f') ? 'pt-BR-ThalitaMultilingualNeural' : 'pt-BR-AntonioNeural', tom: 0, velocidade: b.velocidade || 0 };
-        return { motor: 'edge', id, tom: b.tom || 0, velocidade: b.velocidade || 0 };
+        const e = (vozes || []).find((v) => v.id === b.quem.slice(4).split('|')[0]);
+        if (!e) return null;
+        return { ...e.voz, tom: e.voz.motor === 'edge' ? b.tom || 0 : 0, velocidade: e.voz.motor === 'gemini' ? 0 : b.velocidade || 0 };
       }
     }
     return null;
@@ -294,7 +289,7 @@
     return /^[0-9 -]+$/.test(f) ? f + ' anos' : f;
   }
 
-  const api = { faixaTexto, adivinharTipo, chaveVoz, nomeVoz, grupoDaVoz, miniatura, varianteDe, referencias, promptImagem, promptAnimacao, lugarDaPagina, refsDaPagina, refsDoPedido, pedidoCenario,
+  const api = { faixaTexto, adivinharTipo, chaveVoz, nomeVoz, miniatura, varianteDe, referencias, promptImagem, promptAnimacao, lugarDaPagina, refsDaPagina, refsDoPedido, pedidoCenario,
     cenariosAutomaticos, arvoreLugares, ancestrais, fotosDoLugar,
     vozDoSecundario, trocarVozDoSecundario, secundarioVirouPersonagem, renomearSecundario };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -66,25 +66,39 @@
     return sel;
   }
 
-  // <select> de voz: vozes grátis + as da conta ElevenLabs da família (dados vem de GET /vozes).
-  // Muda `voz` (motor, id, nome, reserva) e chama depois() a cada troca.
+  // Vozes: tudo vem do catálogo do servidor (src/vozes.rs; GET /vozes → catalogo, e no editor dados.catalogo_vozes):
+  // [{ chave, rotulo, icone, vozes: [{ id, nome, voz }] }]. `id` é o id direto (o que vai depois de "voz:" numa fala)
+  // e `voz` o objeto completo (ficha do personagem, prévia). As telas só desenham: voz nova entra no servidor.
+  const vozes = {
+    // Lista corrida: [{ id, nome, voz, grupo, icone }].
+    plana: (cat) => (cat || []).flatMap((g) => g.vozes.map((v) => ({ ...v, grupo: g.chave, icone: g.icone }))),
+    // A entrada de um id direto / de um objeto de voz.
+    achar: (cat, id) => vozes.plana(cat).find((v) => v.id === id),
+    acharVoz: (cat, voz) => vozes.plana(cat).find((v) => v.voz.motor === (voz.motor || 'edge') && v.voz.id === voz.id),
+    // <optgroup>s de um <select> de voz (value = id direto).
+    optgroups: (cat) => (cat || []).map((g) => el('optgroup', { label: g.rotulo }, g.vozes.map((v) => el('option', { value: v.id }, g.icone + ' ' + v.nome)))),
+    // Deixa `valor` escolhido no <select>; voz que não está no catálogo (saiu da conta, ou a conta ainda não
+    // respondeu) ganha uma opção só dela, em vez de a lista mostrar outra voz.
+    escolher(sel, valor, rotulo) {
+      if (valor && ![...sel.options].some((o) => o.value === valor)) sel.append(el('option', { value: valor }, rotulo || '🎙️ Voz fora da lista'));
+      sel.value = valor || '';
+    },
+  };
+
+  // <select> de voz da ficha (dados vem de GET /vozes). Muda `voz` (motor, id, nome, reserva) e chama depois() a cada troca.
   function seletorVoz(dados, voz, depois) {
-    const eleven = [...(dados.eleven || [])];
-    if (voz.motor === 'eleven' && !eleven.some((v) => v.id === voz.id)) {
-      eleven.push({ id: voz.id, nome: (voz.nome || voz.id) + ' (não está mais na conta)', reserva: voz.reserva });
-    }
-    const motorAtual = voz.motor || 'edge';
-    const opcao = (motor, v) => el('option', { value: motor + ':' + v.id, selected: motorAtual === motor && v.id === voz.id }, v.nome);
-    const grupos = [el('optgroup', { label: 'Vozes grátis' }, dados.vozes.map((v) => opcao('edge', v)))];
-    if ((dados.gemini || []).length) grupos.unshift(el('optgroup', { label: 'Gemini (pagas, mais expressivas)' }, dados.gemini.map((v) => opcao('gemini', v))));
-    if (eleven.length) grupos.unshift(el('optgroup', { label: 'ElevenLabs (usa créditos)' }, eleven.map((v) => opcao('eleven', v))));
-    return comBusca(el('select', { onchange: (e) => {
-      const [motor, id] = e.target.value.split(':');
-      const v = eleven.find((x) => x.id === id);
-      Object.assign(voz, motor === 'eleven' ? { motor, id, nome: v.nome, reserva: v.reserva, tom: 0 }
-        : motor === 'gemini' ? { motor, id, nome: id, reserva: '', tom: 0, velocidade: 0 } : { motor, id, nome: '', reserva: '' });
+    const cat = dados.catalogo;
+    const sel = el('select', { onchange: () => {
+      const e = vozes.achar(cat, sel.value);
+      if (!e) return;
+      // Tom e velocidade ficam os da ficha quando a voz aceita (grátis: os dois; ElevenLabs: só a velocidade).
+      Object.assign(voz, { motor: e.voz.motor, id: e.voz.id, nome: e.voz.nome, reserva: e.voz.reserva },
+        e.voz.motor === 'edge' ? {} : { tom: 0 }, e.voz.motor === 'gemini' ? { velocidade: 0 } : {});
       if (depois) depois();
-    } }, grupos));
+    } }, vozes.optgroups(cat));
+    const atual = vozes.acharVoz(cat, voz);
+    vozes.escolher(sel, atual ? atual.id : 'fora-da-lista', '🎙️ ' + (voz.nome || voz.id) + ' (não está mais na conta)');
+    return comBusca(sel);
   }
 
   // Área para colar (Ctrl+V), arrastar ou usar o botão "📋 Colar" junto de um <input type=file>.
@@ -178,7 +192,7 @@
     return caixa;
   }
 
-  raiz.St = { el, aviso, postJson, seletorVoz, comBusca, zonaColar };
+  raiz.St = { el, aviso, postJson, vozes, seletorVoz, comBusca, zonaColar };
 })(window);
 
 // Menu superior: destaca a seção atual (Estantes só na página inicial e nas estantes).
