@@ -86,12 +86,28 @@ pub fn voz_direta(chave: &str) -> Option<Voz> {
         let v = Voz { motor: "gemini".into(), id: g.into(), tom: 0, velocidade: 0, nome: String::new(), reserva: String::new() };
         return crate::voz_gemini::valida(g).then(|| v.validada());
     }
+    // Voz da conta ElevenLabs da família: "voz:eleven:<id>" (não muda o tom; a velocidade vale).
+    if let Some((e, feminina)) = eleven_direta(id) {
+        let reserva = if feminina { "pt-BR-ThalitaMultilingualNeural" } else { "pt-BR-AntonioNeural" };
+        return Some(Voz { motor: "eleven".into(), id: e.into(), tom: 0, velocidade: vel, nome: String::new(), reserva: reserva.into() }.validada());
+    }
     VOZES.iter().any(|(v, _)| *v == id).then(|| Voz::nova(id, tom, vel).validada())
 }
 
-/// Id de voz do sistema que dá para usar direto: grátis da lista ou do Gemini ("gemini:<nome>").
+/// "eleven:<id>" ou "eleven:<id>:f" → (id na ElevenLabs, é voz feminina). O ":f" só escolhe a voz grátis de
+/// reserva (mulher), usada se a ElevenLabs falhar e nos links públicos.
+fn eleven_direta(id: &str) -> Option<(&str, bool)> {
+    let e = id.strip_prefix("eleven:")?;
+    let (e, feminina) = match e.strip_suffix(":f") {
+        Some(x) => (x, true),
+        None => (e, false),
+    };
+    crate::elevenlabs::id_valido(e).then_some((e, feminina))
+}
+
+/// Id de voz que dá para usar direto: grátis da lista, do Gemini ("gemini:<nome>") ou da ElevenLabs ("eleven:<id>").
 pub fn voz_do_sistema(id: &str) -> bool {
-    VOZES.iter().any(|(v, _)| *v == id) || id.strip_prefix("gemini:").is_some_and(crate::voz_gemini::valida)
+    VOZES.iter().any(|(v, _)| *v == id) || id.strip_prefix("gemini:").is_some_and(crate::voz_gemini::valida) || eleven_direta(id).is_some()
 }
 
 /// Chave de voz de um coro: "coro:pedro;voz:pt-BR-AntonioNeural;voz:gemini:Kore".
@@ -133,8 +149,8 @@ pub fn voz_generica(chave: &str, tipo: &str) -> Voz {
         return v;
     }
     if let Some(v) = voz_direta(chave) {
-        // Links públicos não gastam a chave paga: voz do Gemini vira a grátis equivalente.
-        if v.motor == "gemini" { v.de_reserva() } else { v }
+        // Links públicos não gastam a chave paga: voz do Gemini ou da ElevenLabs vira a grátis equivalente.
+        if v.motor == "gemini" || v.motor == "eleven" { v.de_reserva() } else { v }
     } else if chave == "narrador" || tipo.is_empty() || tipo == "narrador" {
         narrador_padrao()
     } else if separar(chave).1.is_some() {
@@ -625,6 +641,21 @@ mod testes {
         let r = ritmos_do_coro(&[2.7, 3.0, 4.5]);
         assert!((r[0] - 0.9).abs() < 1e-9 && r[1] == 1.0 && r[2] == 1.25);
         assert_eq!(ritmos_do_coro(&[3.0, 0.0]), vec![1.0, 1.0]);
+    }
+
+    #[test]
+    fn voz_da_elevenlabs_nas_falas() {
+        let v = voz_direta("voz:eleven:21m00Tcm4TlvDq8ikWAM|20|10").unwrap();
+        assert_eq!((v.motor.as_str(), v.id.as_str(), v.tom, v.velocidade, v.reserva.as_str()), ("eleven", "21m00Tcm4TlvDq8ikWAM", 0, 10, "pt-BR-AntonioNeural"));
+        assert_eq!(voz_direta("voz:eleven:21m00Tcm4TlvDq8ikWAM:f").unwrap().reserva, "pt-BR-ThalitaMultilingualNeural");
+        assert!(voz_direta("voz:eleven:x y").is_none());
+        assert!(voz_do_sistema("eleven:21m00Tcm4TlvDq8ikWAM:f") && !voz_do_sistema("eleven:"));
+        // Link público: vira a grátis de reserva (não gasta créditos da família).
+        let g = voz_generica("voz:eleven:21m00Tcm4TlvDq8ikWAM:f", "");
+        assert_eq!((g.motor.as_str(), g.id.as_str()), ("edge", "pt-BR-ThalitaMultilingualNeural"));
+        // No coro também.
+        let c = voz_generica("coro:voz:eleven:21m00Tcm4TlvDq8ikWAM;voz:pt-BR-AntonioNeural", "");
+        assert!(membros(&c).iter().all(|m| m.motor == "edge"));
     }
 
     #[test]

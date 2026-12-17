@@ -11,12 +11,11 @@ use uuid::Uuid;
 
 use crate::{auth::Sessao, tts::Voz, AppState};
 
-/// Quem fala no lugar do personagem: a voz dele como voz direta ("voz:<id>", "voz:gemini:<id>").
-/// Voz da ElevenLabs vira a grátis de reserva (a voz direta não leva ElevenLabs).
+/// Quem fala no lugar do personagem: a voz dele como voz direta ("voz:<id>", "voz:gemini:<id>", "voz:eleven:<id>").
 pub fn quem_da_voz(voz: &Voz) -> String {
     match voz.motor.as_str() {
         "gemini" => format!("voz:gemini:{}", voz.id),
-        "eleven" => format!("voz:{}", voz.de_reserva().id),
+        "eleven" => format!("voz:eleven:{}{}", voz.id, if voz.reserva.contains("Thalita") { ":f" } else { "" }),
         _ => format!("voz:{}", voz.id),
     }
 }

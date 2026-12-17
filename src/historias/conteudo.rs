@@ -39,7 +39,7 @@ pub struct Conteudo {
     /// Lugares só desta história (inventados pela IA ou à mão), com a descrição fixa para as ilustrações.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lugares: Vec<LugarHistoria>,
-    /// Voz de um personagem da ficha (ou do "narrador") só nesta história: slug → voz do sistema ("pt-BR-…Neural" ou "gemini:Kore").
+    /// Voz de um personagem da ficha (ou do "narrador") só nesta história: slug → voz direta ("pt-BR-…Neural", "gemini:Kore" ou "eleven:<id>").
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub vozes: std::collections::BTreeMap<String, String>,
 }

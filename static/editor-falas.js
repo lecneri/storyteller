@@ -54,6 +54,7 @@ window.EditorFalas = function (E) {
       const r = op.sistema
         ? await fetch('/tts/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ voz: op.sistema.startsWith('gemini:') ? { motor: 'gemini', id: op.sistema.slice(7), tom: 0, velocidade: 0 }
+              : op.sistema.startsWith('eleven:') ? { motor: 'eleven', id: op.sistema.split(':')[1], nome: '', reserva: op.sistema.endsWith(':f') ? 'pt-BR-ThalitaMultilingualNeural' : 'pt-BR-AntonioNeural', tom: 0, velocidade: 0 }
               : { motor: 'edge', id: op.sistema, tom: 0, velocidade: 0 }, exemplo: true }) })
         : await fetch(location.pathname + '/bloco-audio', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ quem: op.valor, texto: op.valor === 'narrador' ? 'Era uma vez, num lugar muito distante…' : 'Oi! Eu sou ' + op.nome + '!' }) });
@@ -82,7 +83,9 @@ window.EditorFalas = function (E) {
           ...(vs.length > 1 ? vs.map((v) => ({ valor: p.slug, variante: v.slug, nome: p.nome, rot: '↳ ' + v.nome })) : [])];
       }),
       { grupo: 'Outras vozes (sem personagem)' },
-      ...vozesSistema.filter((v) => !v.id.startsWith('gemini:')).map((v) => ({ valor: 'voz:' + v.id, sistema: v.id, nome: v.nome.split(' · ')[0], rot: '🎭 ' + v.nome })),
+      ...vozesSistema.filter((v) => E.L.grupoDaVoz(v.id) === 'gratis').map((v) => ({ valor: 'voz:' + v.id, sistema: v.id, nome: v.nome.split(' · ')[0], rot: '🎭 ' + v.nome })),
+      ...(vozesSistema.some((v) => E.L.grupoDaVoz(v.id) === 'eleven') ? [{ grupo: 'Vozes da ElevenLabs (usam créditos)' }] : []),
+      ...vozesSistema.filter((v) => E.L.grupoDaVoz(v.id) === 'eleven').map((v) => ({ valor: 'voz:' + v.id, sistema: v.id, nome: v.nome.split(' · ')[0], rot: '🎙️ ' + v.nome })),
       ...(vozesSistema.some((v) => v.id.startsWith('gemini:')) ? [{ grupo: 'Vozes do Gemini (pagas, mais expressivas)' }] : []),
       ...vozesSistema.filter((v) => v.id.startsWith('gemini:')).map((v) => ({ valor: 'voz:' + v.id, sistema: v.id, nome: v.nome.split(' · ')[0], rot: '✨ ' + v.nome })),
     ];

@@ -254,10 +254,25 @@ window.EditorPaineis = function (E) {
       } }, '＋ Adicionar'));
   }
 
+  // Põe `valor` na lista; se a voz escolhida não está nela (as da ElevenLabs chegam depois, ou a conta saiu do ar),
+  // entra uma opção só para ela, em vez de a lista mostrar outra voz.
+  function manterEscolhida(sel, valor) {
+    if (valor && ![...sel.options].some((o) => o.value === valor)) {
+      sel.append(el('option', { value: valor }, L.grupoDaVoz(valor) === 'eleven' ? '🎙️ Voz da ElevenLabs' : valor));
+    }
+    sel.value = valor;
+  }
+
+  // Grupo das vozes da conta ElevenLabs da família nas listas de voz (nada, se ela não tem).
+  function vozesElevenUI() {
+    const vs = vozesSistema.filter((v) => L.grupoDaVoz(v.id) === 'eleven');
+    return vs.length ? el('optgroup', { label: 'ElevenLabs (usa créditos)' }, vs.map((v) => el('option', { value: v.id }, '🎙️ ' + v.nome))) : null;
+  }
+
   // Voz do personagem da ficha (ou do narrador) só nesta história ("" = a da ficha/da família). As falas dele (e os
   // coros) usam essa voz.
   function vozNaHistoriaUI(p) {
-    const opcoes = (gemini) => vozesSistema.filter((v) => v.id.startsWith('gemini:') === gemini)
+    const opcoes = (gemini) => vozesSistema.filter((v) => L.grupoDaVoz(v.id) === (gemini ? 'gemini' : 'gratis'))
       .map((v) => el('option', { value: v.id }, (gemini ? '✨ ' : '🗣️ ') + v.nome));
     const sel = el('select', { title: 'Voz de ' + p.nome + ' só nesta história', onchange: () => {
       if (sel.value) estado.vozes[p.slug] = sel.value; else delete estado.vozes[p.slug];
@@ -266,9 +281,10 @@ window.EditorPaineis = function (E) {
         : p.slug === 'narrador' ? ' volta a usar a voz da família.' : ' volta a usar a voz da ficha.'), 4000);
     } },
       el('option', { value: '' }, p.slug === 'narrador' ? '🎙️ Voz da família' : '🗣️ Voz da ficha'),
+      vozesElevenUI(),
       el('optgroup', { label: 'Vozes grátis' }, opcoes(false)),
       vozesSistema.some((v) => v.id.startsWith('gemini:')) ? el('optgroup', { label: 'Gemini (pagas, mais expressivas)' }, opcoes(true)) : null);
-    sel.value = estado.vozes[p.slug] || '';
+    manterEscolhida(sel, estado.vozes[p.slug] || '');
     window.St.comBusca(sel);
     return el('span', { class: 'linha-voz' }, sel,
       el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir esta voz', onclick: (e) => sel.value
@@ -336,10 +352,11 @@ window.EditorPaineis = function (E) {
       aviso(n ? n + ' fala(s) de ' + x.nome + ' com a voz nova. Gere a narração para ouvir.' : 'Voz de ' + x.nome + ' guardada.', 4000);
     } },
       atual ? null : el('option', { value: '' }, '🗣️ Voz…'),
-      el('optgroup', { label: 'Vozes grátis' }, vozesSistema.filter((v) => !v.id.startsWith('gemini:')).map((v) => el('option', { value: v.id }, '🗣️ ' + v.nome))),
+      vozesElevenUI(),
+      el('optgroup', { label: 'Vozes grátis' }, vozesSistema.filter((v) => L.grupoDaVoz(v.id) === 'gratis').map((v) => el('option', { value: v.id }, '🗣️ ' + v.nome))),
       vozesSistema.some((v) => v.id.startsWith('gemini:')) ? el('optgroup', { label: 'Gemini (pagas, mais expressivas)' },
         vozesSistema.filter((v) => v.id.startsWith('gemini:')).map((v) => el('option', { value: v.id }, '✨ ' + v.nome))) : null);
-    sel.value = atual;
+    manterEscolhida(sel, atual);
     window.St.comBusca(sel);
     return el('span', { class: 'linha-voz' }, sel,
       el('button', { type: 'button', class: 'pequeno secundario', title: 'Ouvir esta voz',

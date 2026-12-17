@@ -35,6 +35,13 @@
 
   const personagem = (slug) => personagens.find((p) => p.slug === slug);
   const vozesSistema = dados.vozes_sistema || [];
+  // As vozes da conta ElevenLabs da família chegam depois (GET /vozes consulta a ElevenLabs): entram na mesma lista
+  // como "eleven:<id>" (":f" = voz feminina, para a voz grátis de reserva) e a tela é redesenhada.
+  fetch('/vozes').then((r) => (r.ok ? r.json() : {})).then((j) => {
+    const novas = (j.eleven || []).map((v) => ({ id: 'eleven:' + v.id + ((v.reserva || '').includes('Thalita') ? ':f' : ''), nome: v.nome }))
+      .filter((v) => !vozesSistema.some((x) => x.id.split(':')[1] === v.id.split(':')[1] && x.id.startsWith('eleven:')));
+    if (novas.length) { vozesSistema.push(...novas); desenhar(); }
+  }).catch(() => { /* sem ElevenLabs: as listas ficam com as outras vozes */ });
   // Regras sem tela (static/editor-logica.js), com o contexto desta história.
   const L = window.EditorLogica;
   const { chaveVoz, promptAnimacao } = L;

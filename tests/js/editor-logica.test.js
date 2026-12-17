@@ -226,3 +226,11 @@ test('voz do narrador trocada só nesta história', () => {
   assert.equal(L.chaveVoz({ quem: 'narrador' }, { narrador: 'pt-BR-AntonioNeural' }), 'voz:pt-BR-AntonioNeural');
   assert.equal(L.chaveVoz({ quem: 'narrador' }, {}), 'narrador');
 });
+
+test('vozes da ElevenLabs: grupo e voz do secundário', () => {
+  assert.equal(L.grupoDaVoz('eleven:21m00Tcm4TlvDq8ikWAM:f'), 'eleven');
+  assert.equal(L.grupoDaVoz('gemini:Kore'), 'gemini');
+  assert.equal(L.grupoDaVoz('pt-BR-AntonioNeural'), 'gratis');
+  const paginas = [{ blocos: [{ quem: 'voz:eleven:21m00Tcm4TlvDq8ikWAM:f', nome: 'Fada', texto: 'Oi' }] }];
+  assert.deepEqual(L.vozDoSecundario(paginas, 'Fada'), { motor: 'eleven', id: '21m00Tcm4TlvDq8ikWAM', nome: 'Fada', reserva: 'pt-BR-ThalitaMultilingualNeural', tom: 0, velocidade: 0 });
+});
