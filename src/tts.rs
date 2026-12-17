@@ -246,7 +246,9 @@ pub struct Audio {
 }
 
 fn hash(voz: &Voz, texto: &str) -> String {
-    let chave = json!([voz.motor, voz.id, voz.tom, voz.velocidade, texto]).to_string();
+    // "coro2": a mistura do coro mudou (vozes com a mesma duração); os coros antigos são gerados de novo.
+    let motor = if voz.motor == "coro" { "coro2" } else { voz.motor.as_str() };
+    let chave = json!([motor, voz.id, voz.tom, voz.velocidade, texto]).to_string();
     format!("{:x}", Sha256::digest(chave.as_bytes()))
 }
 
@@ -336,30 +338,72 @@ async fn gerar_coro(st: &AppState, familia_id: Uuid, familia_slug: &str, texto: 
         let c: String = sqlx::query_scalar("SELECT caminho FROM midia.arquivos WHERE id = $1").bind(a.arquivo).fetch_one(&st.db).await?;
         caminhos.push(st.data_dir.join(c));
     }
-    let tmp = std::env::temp_dir().join(format!("st-coro-{h}-{}.mp3", Uuid::new_v4()));
-    let mut cmd = Command::new("ffmpeg");
-    cmd.args(["-y", "-v", "error"]);
-    for c in &caminhos {
-        cmd.arg("-i").arg(c);
+    // 1) Cada voz sem o silêncio das pontas (cada motor deixa um tanto diferente), para medir só a fala.
+    let pasta = std::env::temp_dir();
+    let lote = Uuid::new_v4();
+    let aparadas: Vec<std::path::PathBuf> = (0..caminhos.len()).map(|i| pasta.join(format!("st-coro-{lote}-{i}.wav"))).collect();
+    let tmp = pasta.join(format!("st-coro-{lote}.mp3"));
+    let r = async {
+        let mut duracoes = Vec::new();
+        for (c, a) in caminhos.iter().zip(&aparadas) {
+            let saida = Command::new("ffmpeg")
+                .args(["-y", "-v", "error", "-i"])
+                .arg(c)
+                .args(["-af", APARAR_SILENCIO, "-ar", "24000", "-ac", "1"])
+                .arg(a)
+                .kill_on_drop(true)
+                .output()
+                .await
+                .context("não consegui preparar as vozes do coro")?;
+            if !saida.status.success() {
+                bail!("ffmpeg (coro): {}", String::from_utf8_lossy(&saida.stderr).trim());
+            }
+            duracoes.push(duracao_arquivo(a).await.unwrap_or(0.0) as f64);
+        }
+        // 2) Todas com a mesma duração (a do meio), mudando só a velocidade, e misturadas.
+        let mut cmd = Command::new("ffmpeg");
+        cmd.args(["-y", "-v", "error"]);
+        for a in &aparadas {
+            cmd.arg("-i").arg(a);
+        }
+        cmd.args(["-filter_complex", &filtro_coro(&ritmos_do_coro(&duracoes)), "-map", "[saida]", "-ar", "24000", "-codec:a", "libmp3lame", "-b:a", "64k"]).arg(&tmp);
+        let saida = cmd.kill_on_drop(true).output().await.context("não consegui juntar as vozes do coro")?;
+        if !saida.status.success() {
+            bail!("ffmpeg (coro): {}", String::from_utf8_lossy(&saida.stderr).trim());
+        }
+        anyhow::Ok((tokio::fs::read(&tmp).await?, duracao_arquivo(&tmp).await.unwrap_or(0.0)))
     }
-    cmd.args(["-filter_complex", &filtro_coro(caminhos.len()), "-map", "[saida]", "-ar", "24000", "-codec:a", "libmp3lame", "-b:a", "64k"]).arg(&tmp);
-    let saida = cmd.kill_on_drop(true).output().await.context("não consegui juntar as vozes do coro")?;
-    if !saida.status.success() {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        bail!("ffmpeg (coro): {}", String::from_utf8_lossy(&saida.stderr).trim());
+    .await;
+    for a in aparadas.iter().chain([&tmp]) {
+        let _ = tokio::fs::remove_file(a).await;
     }
-    let bytes = tokio::fs::read(&tmp).await?;
-    let duracao = duracao_arquivo(&tmp).await.unwrap_or(0.0);
-    let _ = tokio::fs::remove_file(&tmp).await;
+    let (bytes, duracao) = r?;
     guardar(st, familia_id, familia_slug, h, &bytes, duracao, palavras_estimadas(texto, duracao)).await
 }
 
-/// Filtro do ffmpeg do coro: cada voz entra 80 ms depois da anterior; mistura e iguala o volume.
-pub fn filtro_coro(n: usize) -> String {
+/// Tira o silêncio do começo e do fim de uma voz (o do meio, as pausas da fala, fica).
+const APARAR_SILENCIO: &str = "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse";
+
+/// Quanto acelerar (>1) ou atrasar (<1) cada voz do coro para todas durarem o mesmo: a duração do meio (mediana).
+/// No máximo 20% mais devagar ou 25% mais rápido, para a voz não ficar estranha (o que passar disso sobra um pouco).
+pub fn ritmos_do_coro(duracoes: &[f64]) -> Vec<f64> {
+    let mut validas: Vec<f64> = duracoes.iter().copied().filter(|d| *d > 0.05).collect();
+    if validas.len() < 2 {
+        return vec![1.0; duracoes.len()];
+    }
+    validas.sort_by(|a, b| a.total_cmp(b));
+    let alvo = validas[validas.len() / 2];
+    duracoes.iter().map(|d| if *d > 0.05 { (d / alvo).clamp(0.8, 1.25) } else { 1.0 }).collect()
+}
+
+/// Filtro do ffmpeg do coro: cada voz no ritmo dado (`ritmos_do_coro`) e entrando 40 ms depois da anterior
+/// (para soar como grupo, não como uma voz só); mistura e iguala o volume.
+pub fn filtro_coro(ritmos: &[f64]) -> String {
+    let n = ritmos.len();
     let mut f = String::new();
-    for i in 0..n {
-        let atraso = i * 80;
-        f.push_str(&format!("[{i}:a]aresample=24000,aformat=channel_layouts=mono,adelay={atraso}:all=1[v{i}];"));
+    for (i, r) in ritmos.iter().enumerate() {
+        let atraso = i * 40;
+        f.push_str(&format!("[{i}:a]aresample=24000,aformat=channel_layouts=mono,atempo={r:.4},adelay={atraso}:all=1[v{i}];"));
     }
     for i in 0..n {
         f.push_str(&format!("[v{i}]"));
@@ -575,8 +619,12 @@ mod testes {
         // Link público: Gemini no coro vira a grátis.
         let g = voz_generica("coro:voz:gemini:Kore;voz:pt-BR-AntonioNeural", "");
         assert!(membros(&g).iter().all(|m| m.motor == "edge"));
-        let f = filtro_coro(3);
-        assert!(f.contains("adelay=160:all=1") && f.contains("amix=inputs=3"));
+        let f = filtro_coro(&[1.0, 0.9, 1.25]);
+        assert!(f.contains("atempo=0.9000,adelay=40:all=1") && f.contains("adelay=80:all=1") && f.contains("amix=inputs=3"));
+        // Durações diferentes → todas no tempo da do meio (3 s), dentro do limite.
+        let r = ritmos_do_coro(&[2.7, 3.0, 4.5]);
+        assert!((r[0] - 0.9).abs() < 1e-9 && r[1] == 1.0 && r[2] == 1.25);
+        assert_eq!(ritmos_do_coro(&[3.0, 0.0]), vec![1.0, 1.0]);
     }
 
     #[test]

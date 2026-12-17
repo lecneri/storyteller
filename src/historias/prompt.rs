@@ -172,13 +172,19 @@ pub fn montar_prompt(
          Personagens SECUNDÁRIOS sem ficha (ex.: um vilão só desta história, um bichinho, a professora) também podem falar: \
          use quem = \"voz:<id>\" com uma das VOZES DO SISTEMA abaixo, \"nome\" com o nome dele, e \"tom\"/\"velocidade\" para dar personalidade \
          (vilão: tom grave e mais lento; criaturinha: tom agudo e rápido). Mantenha a MESMA voz, nome, tom e velocidade para o mesmo secundário na história toda, \
-         e não use para ele a mesma voz de outro secundário. Vozes marcadas \"só inglês\" apenas para falas em inglês; \
+         e não deixe dois secundários com a mesma voz E o mesmo tom. Vozes marcadas \"só inglês\" apenas para falas em inglês; \
          se um secundário falar português E palavras em outra língua, use uma voz Multilingual (as que não dizem \"BR\" nem \"só inglês\"), \
          porque as vozes brasileiras sem \"Multilingual\" pronunciam mal outras línguas. \
          Nos blocos dos personagens com ficha e do narrador: nome = \"\", tom = 0, velocidade = 0. \
          Quando VÁRIOS falam a mesma coisa ao mesmo tempo (\"todos gritaram\", \"responderam juntos\"), use UM bloco com quem = \"coro\", \
          o texto da fala e \"coro\" com cada um que fala ({quem: slug, nome: \"\"} ou {quem: \"voz:<id>\" do secundário, nome: nome dele}), \
-         em vez de pôr a fala só em um deles. Nos outros blocos, coro = []."
+         em vez de pôr a fala só em um deles. A fala do coro é CURTA: uma frase só, de até 8 palavras, sem vírgulas no meio \
+         (\"Até amanhã, tia!\", \"Vamos lá!\"); se o grupo tiver mais a dizer, o resto vai em falas separadas de cada um, \
+         porque num coro comprido as vozes se desencontram. Nos outros blocos, coro = []. \
+         Somos falantes de PORTUGUÊS DO BRASIL: para os secundários, prefira sempre as vozes brasileiras (as marcadas \"BR\"); \
+         se precisar de mais vozes, pode repetir uma brasileira em outro secundário (mesmo que o narrador ou um personagem da família já a use) \
+         com \"tom\" bem diferente (30 ou mais de diferença) \
+         ou usar uma Multilingual sem sotaque. As vozes \"sotaque leve\" são SÓ para personagem estrangeiro ou quando o briefing pedir."
     };
     let briefing = if briefing.trim().is_empty() {
         "(sem briefing: invente uma história divertida com os personagens disponíveis)".to_string()
@@ -199,10 +205,11 @@ pub fn montar_prompt(
     let vozes_sistema = if narracao == "narrador" {
         String::new()
     } else {
-        // Sem as vozes que o narrador e os personagens da família já usam (para não confundir quem fala).
+        // Sem as vozes que o narrador e os personagens da família já usam (para não confundir quem fala); as
+        // brasileiras ficam sempre (são poucas: sem elas a IA só teria vozes estrangeiras), para usar com outro tom.
         let lista: Vec<String> = crate::tts::VOZES
             .iter()
-            .filter(|(id, _)| !vozes_usadas.iter().any(|u| u == id))
+            .filter(|(id, _)| id.starts_with("pt-BR") || !vozes_usadas.iter().any(|u| u == id))
             .map(|(id, n)| format!("- voz:{id} — {n}"))
             .collect();
         format!("VOZES DO SISTEMA (para secundários sem ficha):\n{}\n\n", lista.join("\n"))
@@ -232,6 +239,8 @@ pub fn montar_prompt(
          - Personagens SECUNDÁRIOS (sem ficha) que aparecem nas ilustrações: descreva cada um uma vez em \"secundarios\" \
            (nome, tipo — crianca, animal, robo, vilao, adulto ou criatura — e aparência FIXA e detalhada, como uma ficha para o ilustrador: espécie/idade, corpo, rosto, roupa, cores, acessórios), \
            e em cada página liste em \"secundarios\" os nomes dos que aparecem na ilustração. A aparência não muda entre as páginas.\n\
+         - O público fala PORTUGUÊS DO BRASIL: escreva em português brasileiro, com nomes e expressões daqui; palavras ou falas em outra língua \
+           só se o briefing ou as instruções da coleção pedirem.\n\
          - Use SOMENTE os personagens abaixo (pelos slugs). {secundarios}\n         - \"memoria\": só se GRAVAR NA MEMÓRIA, o briefing ou as instruções pedirem para gravar ou lembrar algo; uma marcação curta por item \
            (ex.: cada palavra em inglês ensinada, \"apple (maçã)\"). Senão, lista vazia.\n\n\
          PERSONAGENS:\n{}\n\n\
@@ -703,7 +712,7 @@ mod testes {
     #[test]
     fn prompt_traz_faixas_e_tira_vozes_ja_usadas() {
         let todos = vec![p("leo", "Léo", &[], &[])];
-        let usadas = vec!["pt-BR-FranciscaNeural".to_string()];
+        let usadas = vec!["pt-BR-FranciscaNeural".to_string(), "en-US-AvaMultilingualNeural".to_string()];
         let t = montar_prompt("O @leo na lua", "13-17", "por-personagem", &[cena("leo")], &todos, "", "", &[], &usadas);
         for f in FAIXAS {
             assert!(t.contains(&format!("{}:", faixa_texto(f))), "falta a regra da faixa {f}");
@@ -711,7 +720,9 @@ mod testes {
         assert!(t.contains("\"13-17\" (escolhida pela família"));
         assert!(!t.contains("infantil"));
         assert!(t.contains("voz:en-US-GuyNeural"));
-        assert!(!t.contains("voz:pt-BR-FranciscaNeural"), "voz do narrador não pode ir para secundários");
+        assert!(!t.contains("voz:en-US-AvaMultilingualNeural"), "voz estrangeira já usada não vai para secundários");
+        assert!(t.contains("voz:pt-BR-FranciscaNeural"), "as brasileiras ficam sempre (com outro tom)");
+        assert!(t.contains("PORTUGUÊS DO BRASIL") && t.contains("A fala do coro é CURTA"));
         // Só narrador: sem lista de vozes do sistema.
         let t = montar_prompt("", "", "narrador", &[], &todos, "", "", &[], &[]);
         assert!(!t.contains("VOZES DO SISTEMA"));
