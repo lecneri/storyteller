@@ -188,8 +188,18 @@ async fn sintetizar_interactions(chave: &str, modelo: &str, texto: &str, voz: &s
     para_mp3(&pcm, 24_000).await
 }
 
-/// Fala em mp3 (volume igualado), na voz e no estilo pedidos.
+/// Fala em mp3 (volume igualado), na voz e no estilo pedidos. Se o Gemini devolver uma fala muda, pede outra vez.
 pub async fn sintetizar(chave: &str, texto: &str, voz: &str, estilo: &str) -> anyhow::Result<Vec<u8>> {
+    match sintetizar_uma_vez(chave, texto, voz, estilo).await {
+        Err(e) if e.to_string().contains(FALA_MUDA) => {
+            tracing::warn!("Gemini voz: fala muda ({voz}), pedindo de novo");
+            sintetizar_uma_vez(chave, texto, voz, estilo).await
+        }
+        r => r,
+    }
+}
+
+async fn sintetizar_uma_vez(chave: &str, texto: &str, voz: &str, estilo: &str) -> anyhow::Result<Vec<u8>> {
     let modelo = crate::config::get_ou("GEMINI_MODELO_TTS", MODELO_PADRAO);
     if usa_interactions(&modelo) {
         return sintetizar_interactions(chave, &modelo, texto, voz, estilo).await;
@@ -215,18 +225,52 @@ pub async fn sintetizar(chave: &str, texto: &str, voz: &str, estilo: &str) -> an
     para_mp3(&pcm, taxa).await
 }
 
-/// PCM 16 bits mono → mp3, com o volume igualado (loudnorm), pelo ffmpeg.
+const FALA_MUDA: &str = "o Gemini devolveu uma fala sem som";
+/// Volume das partes faladas depois de igualar (dBFS) e o teto dos picos.
+const ALVO_DB: f64 = -17.0;
+const TETO_DB: f64 = -1.5;
+
+/// Volume (dBFS) das partes faladas e do maior pico de um PCM 16 bits: blocos de 50 ms, sem contar os silêncios.
+/// `None` quando não há fala (tudo abaixo de -50 dB).
+pub fn volume_da_fala(amostras: &[i16], taxa: u32) -> Option<(f64, f64)> {
+    let bloco = (taxa as usize / 20).max(1);
+    let db = |v: f64| 20.0 * (v.max(1e-9) / 32768.0).log10();
+    let rms = |b: &[i16]| (b.iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / b.len() as f64).sqrt();
+    let blocos: Vec<f64> = amostras.chunks(bloco).map(rms).collect();
+    let mais_alto = blocos.iter().cloned().fold(0.0, f64::max);
+    if db(mais_alto) < -50.0 {
+        return None;
+    }
+    // Fala = blocos até 25 dB abaixo do mais alto (pausas e respiros ficam fora da conta).
+    let falados: Vec<f64> = blocos.into_iter().filter(|&r| db(r) > db(mais_alto) - 25.0).collect();
+    let media = (falados.iter().map(|r| r * r).sum::<f64>() / falados.len() as f64).sqrt();
+    let pico = amostras.iter().map(|&x| (x as f64).abs()).fold(0.0, f64::max);
+    Some((db(media), db(pico)))
+}
+
+/// Ganho (dB) que leva a fala ao volume alvo sem os picos passarem do teto.
+pub fn ganho_para_o_alvo(media_db: f64, pico_db: f64) -> f64 {
+    (ALVO_DB - media_db).min(TETO_DB - pico_db)
+}
+
+/// PCM 16 bits mono → mp3 com o volume igualado. O ganho é um só para a fala inteira, medido nas partes faladas:
+/// vale igual para fala curta e longa (o `loudnorm` do ffmpeg, numa passada, deixava as curtas baixas ou mudas).
 async fn para_mp3(pcm: &[u8], taxa: u32) -> anyhow::Result<Vec<u8>> {
+    let amostras: Vec<i16> = pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let Some((media, pico)) = volume_da_fala(&amostras, taxa) else {
+        anyhow::bail!("{FALA_MUDA}");
+    };
+    let fator = 10f64.powf(ganho_para_o_alvo(media, pico) / 20.0);
+    let pcm: Vec<u8> = amostras.iter().flat_map(|&x| ((x as f64 * fator).round().clamp(-32768.0, 32767.0) as i16).to_le_bytes()).collect();
     let mut ff = tokio::process::Command::new("ffmpeg")
         .args(["-loglevel", "error", "-f", "s16le", "-ar", &taxa.to_string(), "-ac", "1", "-i", "pipe:0"])
-        .args(["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "24000", "-codec:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", "pipe:1"])
+        .args(["-ar", "24000", "-codec:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", "pipe:1"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
     let mut entrada = ff.stdin.take().expect("stdin do ffmpeg");
-    let pcm = pcm.to_vec();
     let escrever = tokio::spawn(async move {
         let _ = entrada.write_all(&pcm).await;
     });
@@ -306,5 +350,41 @@ mod tests {
         assert_eq!(taxa_do_tipo("audio/L16;codec=pcm;rate=24000"), 24_000);
         assert_eq!(taxa_do_tipo("audio/L16; rate=16000"), 16_000);
         assert_eq!(taxa_do_tipo(""), 24_000);
+    }
+}
+
+#[cfg(test)]
+mod testes_volume {
+    use super::*;
+
+    fn tom(amplitude: f64, segundos: f64) -> Vec<i16> {
+        (0..(24_000.0 * segundos) as usize).map(|i| (amplitude * (i as f64 * 0.05).sin()) as i16).collect()
+    }
+
+    #[test]
+    fn fala_curta_e_baixa_vai_ao_alvo() {
+        // 1,2 s de fala baixa (-34 dB) entre silêncios: o caso que saía baixo.
+        let mut a = vec![0i16; 6000];
+        a.extend(tom(900.0, 1.2));
+        a.extend(vec![0i16; 6000]);
+        let (media, pico) = volume_da_fala(&a, 24_000).unwrap();
+        assert!((media - -34.2).abs() < 1.0, "{media}");
+        let g = ganho_para_o_alvo(media, pico);
+        assert!((media + g - ALVO_DB).abs() < 0.01);
+        // Fala longa no mesmo volume recebe o mesmo ganho.
+        let (m2, p2) = volume_da_fala(&tom(900.0, 8.0), 24_000).unwrap();
+        assert!((ganho_para_o_alvo(m2, p2) - g).abs() < 0.3);
+    }
+
+    #[test]
+    fn pico_nao_passa_do_teto_e_silencio_e_fala_muda() {
+        // Fala com um estalo forte: o ganho para no teto.
+        let mut a = tom(900.0, 2.0);
+        a[100] = 30_000;
+        let (media, pico) = volume_da_fala(&a, 24_000).unwrap();
+        assert!(pico + ganho_para_o_alvo(media, pico) <= TETO_DB + 0.01);
+        assert!(volume_da_fala(&vec![0i16; 48_000], 24_000).is_none());
+        assert!(volume_da_fala(&tom(40.0, 2.0), 24_000).is_none(), "-58 dB é fala muda");
+        assert!(volume_da_fala(&[], 24_000).is_none());
     }
 }
