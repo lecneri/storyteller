@@ -237,11 +237,24 @@ window.EditorFalas = function (E) {
           onclick: (e) => narrarFala(b, e.currentTarget) }, '🤖 Narrar com IA'),
     ].flat().filter(Boolean));
   }
-  function atualizarEstados() { linhasEstado = linhasEstado.filter((x) => x.caixa.isConnected); linhasEstado.forEach((x) => preencherEstado(x.b, x.caixa)); }
+  function atualizarEstados() { linhasEstado = linhasEstado.filter((x) => x.caixa.isConnected); linhasEstado.forEach((x) => preencherEstado(x.b, x.caixa)); contarNarracao(); }
+  // Contador "N/M trechos narrados", feito com o que está na tela (voz trocada ou texto mudado conta na hora,
+  // mesmo antes de salvar): quem troca a voz vê quantas falas ficaram sem narração.
+  let sufixoJob = '';
+  let contarMarcado = false;
+  function contarNarracao() {
+    if (!narradas || sufixoJob.includes('gerando')) return;
+    const falas = estado.paginas.flatMap((p) => p.blocos || []).filter((b) => (b.texto || '').trim());
+    const prontas = falas.filter((b) => b.gravacao || narradas.has(chaveFala(b))).length;
+    const faltam = falas.length - prontas;
+    statusNarracao.textContent = '🎙️ ' + prontas + '/' + falas.length + ' trechos narrados' + (!faltam ? '' : sufixoJob || ' · ' + (faltam === 1 ? 'falta 1' : 'faltam ' + faltam) + ': toque em Gerar narração');
+  }
   function estadoUI(b) {
     const caixa = el('div', { class: 'linha-estado' });
     linhasEstado.push({ b, caixa });
     preencherEstado(b, caixa);
+    // Um contador por redesenho (cada fala da tela passa por aqui).
+    if (!contarMarcado) { contarMarcado = true; queueMicrotask(() => { contarMarcado = false; contarNarracao(); }); }
     return caixa;
   }
   async function narrarFala(b, botao) {
@@ -266,10 +279,10 @@ window.EditorFalas = function (E) {
     try {
       const j = await (await fetch(location.pathname + '/narracao')).json();
       narradas = new Set((j.blocos || []).filter((x) => x.audio && !x.gravada).map((x) => x.quem + '\u0000' + x.texto));
-      atualizarEstados();
       const rodando = j.job === 'pendente' || j.job === 'rodando';
-      statusNarracao.textContent = '🎙️ ' + j.prontos + '/' + j.total + ' trechos narrados' +
-        (rodando ? ' · gerando…' : j.job === 'erro' ? ' · erro: ' + (j.erro || '').split(' — ')[0] + ' (toque para ver o motivo)' : '');
+      sufixoJob = rodando ? ' · gerando…' : j.job === 'erro' && j.prontos < j.total ? ' · erro: ' + (j.erro || '').split(' — ')[0] + ' (toque para ver o motivo)' : '';
+      statusNarracao.textContent = '🎙️ ' + j.prontos + '/' + j.total + ' trechos narrados' + sufixoJob;
+      atualizarEstados();
       // O motivo inteiro (por voz) fica no título e aparece ao tocar.
       statusNarracao.title = j.job === 'erro' ? (j.erro || '') : '';
       statusNarracao.onclick = j.job === 'erro' ? () => alert(j.erro || '') : null;
