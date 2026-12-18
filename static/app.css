@@ -421,3 +421,4 @@ html, body { overflow-x:clip; }
 .ts-dropdown .no-results { color:var(--suave); padding:8px 12px; }
 .ts-dropdown [data-selectable] .highlight { background:rgba(255,122,69,.3); border-radius:2px; }
 .ts-wrapper .ts-control { scroll-margin-top:70px; }
+.exemplo-voz .baixar-exemplo { margin-left:auto; text-decoration:none; padding:2px 6px; }

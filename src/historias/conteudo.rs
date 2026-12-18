@@ -218,11 +218,14 @@ pub struct MembroCoro {
     pub nome: Option<String>,
 }
 
-/// Áudio gravado no editor (mp3 em midia.arquivos) e a duração em segundos.
+/// Áudio da fala feito pela família (mp3 em midia.arquivos) e a duração em segundos: gravado no editor ou,
+/// com `enviado`, um arquivo pronto (uma musiquinha, um efeito) que toca no lugar da voz.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Gravacao {
     pub id: Uuid,
     pub duracao: f32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enviado: bool,
 }
 
 impl Bloco {

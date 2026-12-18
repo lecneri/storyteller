@@ -385,9 +385,22 @@ pub async fn estado(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>)
 
 /// Duração máxima de uma fala gravada (segundos).
 const MAX_GRAVACAO_S: f32 = 120.0;
+/// Duração máxima de um áudio pronto enviado para a fala (uma musiquinha), em segundos.
+const MAX_ENVIADO_S: f32 = 240.0;
+
+/// Filtros e formato do mp3 da fala. Gravação: mono, sem o silêncio do começo (o tempo de apertar o botão).
+/// Arquivo enviado (música): estéreo e com mais qualidade, inteiro. Nos dois o volume fica parecido com o das vozes.
+fn args_do_audio(enviado: bool) -> [&'static str; 10] {
+    if enviado {
+        ["-vn", "-ac", "2", "-ar", "44100", "-af", "loudnorm=I=-16:TP=-1.5", "-c:a", "libmp3lame", "-b:a"]
+    } else {
+        ["-vn", "-ac", "1", "-ar", "44100", "-af", "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.15,loudnorm=I=-16:TP=-1.5", "-c:a", "libmp3lame", "-b:a"]
+    }
+}
 
 /// POST /historias/{id}/gravacao — a família grava a própria voz para uma fala (multipart "arquivo",
-/// o que o navegador gravou: webm/ogg/mp4). Vira mp3 mono com volume ajustado e sem o silêncio do começo.
+/// o que o navegador gravou: webm/ogg/mp4) ou, com o campo "enviado", manda um áudio pronto (mp3, wav, m4a...:
+/// uma musiquinha feita fora). Vira mp3 com volume ajustado (ver `args_do_audio`).
 pub async fn gravar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>, mut multipart: axum::extract::Multipart) -> Response {
     match crate::web::historia_da_familia(&st, s.familia_id, id).await {
         Ok(true) => {}
@@ -395,8 +408,11 @@ pub async fn gravar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>,
         Err(e) => return erro_interno(e.into()),
     }
     let mut bytes = None;
+    let mut enviado = false;
     while let Ok(Some(campo)) = multipart.next_field().await {
-        if campo.name() == Some("arquivo") {
+        if campo.name() == Some("enviado") {
+            enviado = true;
+        } else if campo.name() == Some("arquivo") {
             match campo.bytes().await {
                 Ok(b) => bytes = Some(b),
                 Err(_) => return crate::web::erro_json("A gravação não chegou inteira. Tente de novo."),
@@ -404,21 +420,21 @@ pub async fn gravar(State(st): State<AppState>, s: Sessao, Path(id): Path<Uuid>,
         }
     }
     let Some(bytes) = bytes.filter(|b| !b.is_empty()) else {
-        return crate::web::erro_json("Gravação vazia.");
+        return crate::web::erro_json(if enviado { "O arquivo está vazio." } else { "Gravação vazia." });
     };
     if bytes.len() > crate::midia::LIMITE_BYTES {
-        return crate::web::erro_json("Gravação grande demais.");
+        return crate::web::erro_json(if enviado { "Arquivo grande demais (o limite é 25 MB)." } else { "Gravação grande demais." });
     }
-    match converter_gravacao(&st, s.familia_id, &bytes).await {
-        Ok(g) => Json(json!({ "id": g.id, "duracao": g.duracao })).into_response(),
+    match converter_gravacao(&st, s.familia_id, &bytes, enviado).await {
+        Ok(g) => Json(json!(g)).into_response(),
         Err(e) => {
             tracing::warn!("gravação: {e:#}");
-            crate::web::erro_json(format!("Não consegui usar a gravação: {e}"))
+            crate::web::erro_json(format!("Não consegui usar {}: {e}", if enviado { "o áudio" } else { "a gravação" }))
         }
     }
 }
 
-async fn converter_gravacao(st: &AppState, familia_id: Uuid, bytes: &[u8]) -> anyhow::Result<Gravacao> {
+async fn converter_gravacao(st: &AppState, familia_id: Uuid, bytes: &[u8], enviado: bool) -> anyhow::Result<Gravacao> {
     use anyhow::Context;
     let tmp = std::env::temp_dir();
     let nome = Uuid::new_v4();
@@ -429,12 +445,8 @@ async fn converter_gravacao(st: &AppState, familia_id: Uuid, bytes: &[u8]) -> an
         let out = tokio::process::Command::new("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
             .arg(&entrada)
-            .args([
-                "-vn", "-ac", "1", "-ar", "44100",
-                // Tira o silêncio do começo (o tempo de apertar o botão) e deixa o volume parecido com o das outras vozes.
-                "-af", "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.15,loudnorm=I=-16:TP=-1.5",
-                "-c:a", "libmp3lame", "-b:a", "96k",
-            ])
+            .args(args_do_audio(enviado))
+            .arg(if enviado { "160k" } else { "96k" })
             .arg(&saida)
             .kill_on_drop(true)
             .output();
@@ -444,15 +456,15 @@ async fn converter_gravacao(st: &AppState, familia_id: Uuid, bytes: &[u8]) -> an
         }
         let dur = tts::duracao_arquivo(&saida).await.unwrap_or(0.0);
         if dur < 0.3 {
-            anyhow::bail!("não deu para ouvir nada na gravação");
+            anyhow::bail!("não deu para ouvir nada");
         }
-        if dur > MAX_GRAVACAO_S {
-            anyhow::bail!("passou de 2 minutos");
+        if dur > if enviado { MAX_ENVIADO_S } else { MAX_GRAVACAO_S } {
+            anyhow::bail!("passou de {} minutos", if enviado { 4 } else { 2 });
         }
         let mp3 = tokio::fs::read(&saida).await?;
         let slug: String = sqlx::query_scalar("SELECT slug FROM acesso.familias WHERE id = $1").bind(familia_id).fetch_one(&st.db).await?;
         let id = crate::midia::salvar(st, familia_id, &format!("familias/{slug}/gravacoes"), &mp3, "audio/mpeg", "mp3").await?;
-        anyhow::Ok(Gravacao { id, duracao: (dur * 100.0).round() / 100.0 })
+        anyhow::Ok(Gravacao { id, duracao: (dur * 100.0).round() / 100.0, enviado })
     }
     .await;
     let _ = tokio::fs::remove_file(&entrada).await;

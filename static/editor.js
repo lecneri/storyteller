@@ -107,11 +107,12 @@
       el('div', {},
         el('div', { class: 'cab' }, sel, selVoz, nomeFala,
           el('span', { class: 'acoes' },
-            el('button', { type: 'button', title: b.gravacao ? 'Ouvir a voz gravada' : 'Ouvir este trecho', onclick: (e) => ouvirBloco(b, e.currentTarget) }, '▶'),
+            el('button', { type: 'button', title: b.gravacao ? (b.gravacao.enviado ? 'Ouvir o áudio enviado' : 'Ouvir a voz gravada') : 'Ouvir este trecho', onclick: (e) => ouvirBloco(b, e.currentTarget) }, '▶'),
             gravandoAgora() && gravandoAgora().b === b
               ? el('button', { type: 'button', class: 'gravando', title: 'Parar e usar esta gravação', 'data-gravando': true, onclick: () => gravarFala(b) },
                 '⏹ ' + Math.floor((Date.now() - gravandoAgora().inicio) / 1000) + 's')
               : el('button', { type: 'button', title: b.gravacao ? 'Gravar de novo com a sua voz' : 'Gravar a sua voz nesta fala (dublar)', onclick: () => gravarFala(b) }, '🎤'),
+            el('button', { type: 'button', title: 'Enviar um áudio pronto para esta fala (uma musiquinha, um efeito): toca no lugar da voz', onclick: () => enviarAudio(b) }, '📎'),
             el('button', { type: 'button', title: 'Subir', onclick: () => mover(pag.blocos, i, -1) }, '↑'),
             el('button', { type: 'button', title: 'Descer', onclick: () => mover(pag.blocos, i, 1) }, '↓'),
             el('button', { type: 'button', title: 'Apagar fala', 'aria-label': 'Apagar fala', onclick: () => apagarFala(pag, i) }, '✕'))),
@@ -453,8 +454,8 @@
   // Elas recebem em E o estado e as funções comuns; o que muda de valor (sujo, capa) é lido por E.
   const E = { L, aviso, catalogoVozes, cenarios, chaveVoz, copiarTexto, ctxImagem, dados, desenhar, el, estado, lugaresFamilia, miniatura, mudou, nomeVoz, pedidoDaPagina, personagem, personagens, postJson, promptImagem, raiz, rascunho, salvar, vozesSistema, promptAnimacao,
     capa: dados.capa || null, get sujo() { return sujo; } };
-  const { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora } = window.EditorFalas(E);
-  Object.assign(E, { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora });
+  const { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, enviarAudio, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora } = window.EditorFalas(E);
+  Object.assign(E, { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, enviarAudio, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora });
   const partesImagens = window.EditorImagens(E);
   Object.assign(E, partesImagens);
   const { animarUI, animarTodasUI, filaImg, ativo, avisoPago, esperandoDecisao, mostrarEscolhaPaga, itemDaPagina, loteAtual, gerarPelaApi, gerarTodas, fonteUI, rotuloTodas, acompanharImagens, previaMidia, midiaEl, areaEnvio, ouvirSom, verAnimacao } = partesImagens;

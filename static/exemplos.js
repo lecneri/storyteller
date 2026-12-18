@@ -28,7 +28,10 @@
           el('div', { class: 'linha exemplo-voz' },
             el('button', { type: 'button', class: 'pequeno secundario', disabled: !i.audio, title: i.audio ? 'Ouvir' : 'Ainda sem exemplo',
               onclick: () => tocar(i.audio) }, '▶'),
-            el('span', { class: i.audio ? '' : 'suave' }, i.nome)))))));
+            el('span', { class: i.audio ? '' : 'suave' }, i.nome),
+            // Baixar o exemplo (mp3): serve de amostra da voz para ferramentas de fora (fazer uma música com ela, p. ex.).
+            i.audio ? el('a', { class: 'baixar-exemplo', href: i.audio, download: 'voz-' + i.nome.split(' · ')[0].trim().replace(/[^\p{L}\p{N}]+/gu, '-') + '.mp3',
+              title: 'Baixar este exemplo (mp3)' }, '⬇') : null))))));
     if (j.gerando) setTimeout(carregar, 4000);
   }
   async function gerar(e) {

@@ -194,6 +194,29 @@ window.EditorFalas = function (E) {
     }, 250);
     desenhar();
   }
+  // 📎 Áudio pronto na fala (uma musiquinha feita fora, um efeito): toca no lugar da voz, como a gravação.
+  function enviarAudio(b) {
+    if (gravando) { aviso('Termine a gravação primeiro.'); return; }
+    const campo = el('input', { type: 'file', accept: 'audio/*,video/mp4,.mp3,.wav,.m4a,.ogg,.aac,.flac', 'data-sem-colar': '' });
+    campo.onchange = async () => {
+      const arq = campo.files[0];
+      if (!arq) return;
+      if (arq.size > 25 * 1024 * 1024) { aviso('Arquivo grande demais (o limite é 25 MB).', 5000); return; }
+      const fd = new FormData();
+      fd.append('enviado', '1');
+      fd.append('arquivo', arq, 'audio');
+      aviso('Enviando o áudio…', 60000);
+      try {
+        const r = await fetch(location.pathname + '/gravacao', { method: 'POST', body: fd });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
+        b.gravacao = { id: j.id, duracao: j.duracao, enviado: true };
+        mudou(); desenhar(); await salvar(); verNarracao();
+        aviso('Áudio na fala ✓ (' + segundos(j.duracao) + ')');
+      } catch (e) { aviso('Não salvou o áudio: ' + e.message, 6000); }
+    };
+    campo.click();
+  }
   // ───────────── Estado da narração de cada fala ─────────────
   // Voz com que a fala é lida: no modo "Só narrador", tudo é o narrador (como no servidor).
   const vozDaFala = (b) => chaveVoz(estado.narracao === 'narrador' ? { quem: 'narrador' } : b, estado.vozes);
@@ -203,9 +226,9 @@ window.EditorFalas = function (E) {
   function preencherEstado(b, caixa) {
     const vazio = !(b.texto || '').trim();
     caixa.replaceChildren(...[
-      b.gravacao ? [el('span', { class: 'estado-fala gravada' }, '🎤 Voz gravada (' + segundos(b.gravacao.duracao) + ')'),
+      b.gravacao ? [el('span', { class: 'estado-fala gravada' }, (b.gravacao.enviado ? '🎵 Áudio enviado (' : '🎤 Voz gravada (') + segundos(b.gravacao.duracao) + ')'),
         el('button', { type: 'button', class: 'link', onclick: async () => {
-          if (!confirm('Tirar a voz gravada desta fala? Ela volta a usar a voz da IA.')) return;
+          if (!confirm('Tirar ' + (b.gravacao.enviado ? 'o áudio enviado' : 'a voz gravada') + ' desta fala? Ela volta a usar a voz da IA.')) return;
           delete b.gravacao; mudou(); desenhar(); await salvar(); verNarracao();
         } }, '✕ usar a voz da IA')]
       : vazio || !narradas ? null
@@ -286,5 +309,5 @@ window.EditorFalas = function (E) {
   }
   const gravandoAgora = () => gravando;
 
-  return { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora };
+  return { previaVoz, avatar, nomeDe, seletorQuem, coroUI, ouvirBloco, gravarFala, enviarAudio, atualizarEstados, estadoUI, statusNarracao, verNarracao, apagarFala, gerarNarracao, gravandoAgora };
 };
