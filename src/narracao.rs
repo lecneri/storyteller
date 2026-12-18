@@ -180,9 +180,12 @@ pub async fn salvar_narrador(State(st): State<AppState>, s: Sessao, Json(p): Jso
 pub struct PedidoBloco {
     quem: String,
     texto: String,
+    /// Gerar de novo mesmo já tendo áudio guardado (só a família dona da história).
+    #[serde(default)]
+    de_novo: bool,
 }
 
-/// POST /historias/{id}/bloco-audio: ouvir um bloco no editor.
+/// POST /historias/{id}/bloco-audio: ouvir um bloco no editor (ou, com `de_novo`, narrar a fala outra vez).
 pub async fn audio_bloco(
     State(st): State<AppState>,
     s: Sessao,
@@ -210,7 +213,13 @@ pub async fn audio_bloco(
         Ok(v) => v,
         Err(e) => return erro_interno(e),
     };
-    match tts::sintetizar(&st, s.familia_id, &s.familia_slug, &p.texto, &voz).await {
+    let de_novo = p.de_novo && matches!(crate::web::historia_da_familia(&st, s.familia_id, id).await, Ok(true));
+    let r = if de_novo {
+        tts::regerar(&st, s.familia_id, &s.familia_slug, &p.texto, &voz).await
+    } else {
+        tts::sintetizar(&st, s.familia_id, &s.familia_slug, &p.texto, &voz).await
+    };
+    match r {
         Ok(a) => Json(audio_json(&a)).into_response(),
         Err(e) => {
             tracing::warn!("áudio do bloco falhou: {e:#}");

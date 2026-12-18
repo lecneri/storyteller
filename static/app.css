@@ -413,6 +413,8 @@ html, body { overflow-x:clip; }
 .ts-wrapper .ts-control, .ts-wrapper.single.input-active .ts-control { background:var(--fundo); color:var(--texto); border:1px solid var(--borda); border-radius:10px; padding:10px 12px; font:inherit; box-shadow:none; }
 .ts-wrapper .ts-control input { color:var(--texto); font:inherit; }
 .ts-wrapper .ts-control input::placeholder { color:var(--suave); }
+/* Lista fechada: só a voz escolhida aparece (o "Digite para procurar…" volta ao abrir). */
+.ts-wrapper.single.has-items:not(.dropdown-active) .ts-control input { flex:0 0 2px; width:2px !important; min-width:0 !important; opacity:0; }
 /* Aberta para procurar: a voz atual some do campo (fica só o que se digita). */
 .ts-wrapper.single.dropdown-active .ts-control .item { display:none; }
 .ts-dropdown { background:var(--cartao); color:var(--texto); border:1px solid var(--borda); border-radius:10px; font:inherit; overflow:hidden; z-index:1000; box-shadow:0 6px 24px rgba(0,0,0,.25); }

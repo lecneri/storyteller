@@ -442,6 +442,34 @@ pub async fn sintetizar_sem_reserva(st: &AppState, familia_id: Uuid, familia_slu
     }
 }
 
+/// Gera de novo o áudio desta voz e texto, mesmo já guardado (a fala saiu estranha, cortada ou muda).
+/// Sem voz de reserva: se a voz paga falhar, o áudio antigo volta e o erro aparece.
+pub async fn regerar(st: &AppState, familia_id: Uuid, familia_slug: &str, texto: &str, voz: &Voz) -> anyhow::Result<Audio> {
+    let texto = texto.trim();
+    if texto.is_empty() {
+        bail!("texto vazio");
+    }
+    let h = hash(voz, texto);
+    let antigo: Option<(Uuid, f32, Value)> =
+        sqlx::query_as("DELETE FROM midia.audios WHERE familia_id = $1 AND hash = $2 RETURNING arquivo, duracao, palavras")
+            .bind(familia_id)
+            .bind(&h)
+            .fetch_optional(&st.db)
+            .await?;
+    let r = sintetizar_sem_reserva(st, familia_id, familia_slug, texto, voz).await;
+    if let (Err(_), Some((arquivo, duracao, palavras))) = (&r, antigo) {
+        sqlx::query("INSERT INTO midia.audios (familia_id, hash, arquivo, duracao, palavras) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (familia_id, hash) DO NOTHING")
+            .bind(familia_id)
+            .bind(&h)
+            .bind(arquivo)
+            .bind(duracao)
+            .bind(&palavras)
+            .execute(&st.db)
+            .await?;
+    }
+    r
+}
+
 /// Voz do Gemini (chave da família ou do sistema). Sem marcas de palavra: estima pelo tamanho de cada uma.
 async fn gerar_gemini(st: &AppState, familia_id: Uuid, familia_slug: &str, texto: &str, voz: &Voz, h: &str) -> anyhow::Result<Audio> {
     let Some(chave) = crate::voz_gemini::chave(st, familia_id).await else {

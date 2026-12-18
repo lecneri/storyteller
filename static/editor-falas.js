@@ -232,7 +232,9 @@ window.EditorFalas = function (E) {
           delete b.gravacao; mudou(); desenhar(); await salvar(); verNarracao();
         } }, '✕ usar a voz da IA')]
       : vazio || !narradas ? null
-      : narradas.has(chaveFala(b)) ? el('span', { class: 'estado-fala ia' }, '🤖 Narrado por IA')
+      : narradas.has(chaveFala(b)) ? [el('span', { class: 'estado-fala ia' }, '🤖 Narrado por IA'),
+        el('button', { type: 'button', class: 'link', title: 'Gera a voz desta fala outra vez (se saiu estranha, cortada ou sem som)',
+          onclick: (e) => narrarFala(b, e.currentTarget, true) }, '↻ narrar de novo')]
       : el('button', { type: 'button', class: 'pequeno secundario', title: 'Gera a voz da IA só desta fala',
           onclick: (e) => narrarFala(b, e.currentTarget) }, '🤖 Narrar com IA'),
     ].flat().filter(Boolean));
@@ -257,18 +259,20 @@ window.EditorFalas = function (E) {
     if (!contarMarcado) { contarMarcado = true; queueMicrotask(() => { contarMarcado = false; contarNarracao(); }); }
     return caixa;
   }
-  async function narrarFala(b, botao) {
+  async function narrarFala(b, botao, deNovo) {
+    const rotulo = botao.textContent;
     botao.disabled = true; botao.textContent = '⏳ Narrando…';
     try {
       const r = await fetch(location.pathname + '/bloco-audio', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ quem: vozDaFala(b), texto: b.texto }) });
+        body: JSON.stringify({ quem: vozDaFala(b), texto: b.texto, de_novo: !!deNovo }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
       (narradas = narradas || new Set()).add(chaveFala(b));
+      if (deNovo) aviso('Fala narrada de novo ✓ Toque no ▶ para ouvir.', 4000);
       atualizarEstados();
       if (!E.sujo) verNarracao();
     } catch (e) {
-      botao.disabled = false; botao.textContent = '🤖 Narrar com IA';
+      botao.disabled = false; botao.textContent = rotulo;
       aviso('Não narrou: ' + e.message);
     }
   }
