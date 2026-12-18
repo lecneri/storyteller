@@ -78,6 +78,8 @@ code { background:var(--fundo); padding:1px 6px; border-radius:6px; }
 .chip { border:1px solid var(--borda); background:var(--cartao); border-radius:999px; padding:2px 10px; font-size:.85em; }
 .barra-salvar { position:sticky; bottom:0; background:var(--cartao); border-top:1px solid var(--borda); padding:10px 16px; display:flex; gap:12px; align-items:center; justify-content:flex-end; margin:0 -16px; }
 .barra-salvar .barra-mais { display:contents; }
+.barra-salvar .grupo-narracao { display:inline-flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+.barra-salvar .grupo-narracao > .suave { font-size:.9em; }
 .barra-salvar a, .barra-salvar button { white-space:nowrap; flex-shrink:0; }
 /* Computador: quando não cabe tudo numa linha, quebra em duas (antes vazava para a esquerda e os textos
    quebravam palavra por palavra). Os textos de situação ficam numa linha só. */

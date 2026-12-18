@@ -431,14 +431,15 @@
         el('form', { method: 'post', action: location.pathname + '/apagar', class: 'inline',
           onsubmit: (e) => { if (!confirm('Apagar esta história? As imagens e áudios dela também serão apagados (cópias em outras famílias continuam).')) e.preventDefault(); else sujo = false; } },
           el('button', { type: 'submit', class: 'link perigo' }, '🗑 Apagar')),
-        statusNarracao,
         fonteUI(),
         dados.imagem_api && estado.paginas.length ? el('button', { type: 'button', class: 'secundario', 'data-gerar-todas': true,
           title: 'Gera com IA a imagem de cada página sem imagem, na fila do servidor (pode fechar a aba)',
           disabled: !!((loteAtual() || {}).ativos && loteAtual().parando),
           onclick: (e) => gerarTodas(e.currentTarget) }, rotuloTodas()) : null,
         animarTodasUI(),
-        el('button', { type: 'button', class: 'secundario', onclick: gerarNarracao }, '🎙️ Gerar narração')),
+        // O contador das narrações fica colado no botão que as gera.
+        el('span', { class: 'grupo-narracao' }, statusNarracao,
+          el('button', { type: 'button', class: 'secundario', onclick: gerarNarracao }, '🎙️ Gerar narração'))),
         el('button', { type: 'button', class: 'secundario so-celular', 'aria-expanded': String(barraAberta),
           onclick: (e) => { barraAberta = !barraAberta; const b = e.currentTarget.closest('.barra-salvar');
             b.classList.toggle('aberta', barraAberta); e.currentTarget.setAttribute('aria-expanded', String(barraAberta));

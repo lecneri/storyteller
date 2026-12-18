@@ -247,7 +247,7 @@ window.EditorFalas = function (E) {
     const falas = estado.paginas.flatMap((p) => p.blocos || []).filter((b) => (b.texto || '').trim());
     const prontas = falas.filter((b) => b.gravacao || narradas.has(chaveFala(b))).length;
     const faltam = falas.length - prontas;
-    statusNarracao.textContent = '🎙️ ' + prontas + '/' + falas.length + ' trechos narrados' + (!faltam ? '' : sufixoJob || ' · ' + (faltam === 1 ? 'falta 1' : 'faltam ' + faltam) + ': toque em Gerar narração');
+    statusNarracao.textContent = '🎙️ ' + prontas + '/' + falas.length + ' trechos narrados' + (!faltam ? '' : sufixoJob || ' · ' + (faltam === 1 ? 'falta 1' : 'faltam ' + faltam));
   }
   function estadoUI(b) {
     const caixa = el('div', { class: 'linha-estado' });
