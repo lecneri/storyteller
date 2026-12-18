@@ -428,6 +428,7 @@
         el('div', { class: 'barra-mais' },
         el('a', { href: '/ler/' + dados.id, target: '_blank', rel: 'noopener' }, '📖 Abrir no player'),
         el('a', { href: '/compartilhar/historia/' + dados.id }, '🔗 Compartilhar'),
+        el('a', { href: location.pathname + '/exportar', title: 'Baixar a história em PDF ou em vídeo' }, '⬇ Exportar'),
         el('form', { method: 'post', action: location.pathname + '/apagar', class: 'inline',
           onsubmit: (e) => { if (!confirm('Apagar esta história? As imagens e áudios dela também serão apagados (cópias em outras famílias continuam).')) e.preventDefault(); else sujo = false; } },
           el('button', { type: 'submit', class: 'link perigo' }, '🗑 Apagar')),
